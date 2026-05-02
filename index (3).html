@@ -1,0 +1,2053 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🌍 全球旅遊轉盤 + AI 導遊</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; overflow-x: hidden; }
+body {
+  background:
+    radial-gradient(ellipse 80% 60% at 20% 15%, rgba(102,51,153,0.35) 0%, transparent 55%),
+    radial-gradient(ellipse 70% 50% at 85% 80%, rgba(28,80,180,0.32) 0%, transparent 55%),
+    radial-gradient(ellipse 60% 40% at 50% 50%, rgba(214,51,132,0.12) 0%, transparent 60%),
+    linear-gradient(180deg, #050416 0%, #0a0820 35%, #0d0a2a 70%, #060418 100%);
+  background-attachment: fixed;
+  color: #e8eaf6;
+  font-family: 'Segoe UI', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+  min-height: 100vh;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+#bgCanvas {
+  position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  z-index: 0; pointer-events: none; opacity: 0.95;
+}
+.app {
+  position: relative; z-index: 1;
+  display: flex; flex-direction: column; align-items: center;
+  padding: 20px 16px 70px;
+  max-width: 100%;
+}
+h1 {
+  font-size: 1.95rem; font-weight: 800; letter-spacing: 1px;
+  background: linear-gradient(135deg, #d63384 0%, #f5a623 50%, #20a39e 100%);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+  text-align: center; margin-bottom: 4px;
+}
+.subtitle { color: rgba(220,225,245,0.72); font-size: 0.82rem; text-align: center; margin-bottom: 18px; letter-spacing: 1px; text-shadow: 0 0 12px rgba(150,170,255,0.35); }
+
+/* ── GLOBE ── */
+.globe-wrap {
+  position: relative;
+  width: min(360px, 88vw);
+  aspect-ratio: 1 / 1;
+  cursor: crosshair; margin-bottom: 14px;
+  flex-shrink: 0;
+  touch-action: manipulation;
+}
+#globeCanvas {
+  display: block; border-radius: 50%;
+  width: 100%; height: 100%;
+  box-shadow: 0 0 60px rgba(80,140,255,0.45), 0 0 120px rgba(120,80,220,0.3), 0 8px 32px rgba(0,0,0,0.6);
+  background: transparent;
+}
+.globe-overlay {
+  position: absolute; inset: 0; border-radius: 50%;
+  background: radial-gradient(ellipse 45% 35% at 36% 30%, rgba(255,255,255,0.18) 0%, transparent 70%);
+  pointer-events: none;
+}
+.globe-loading {
+  position: absolute; inset: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(232,244,251,0.92);
+  font-size: 0.82rem; color: rgba(26,58,92,0.6);
+}
+#tooltip {
+  position: absolute;
+  background: rgba(255,255,255,0.98);
+  border: 1px solid rgba(28,115,210,0.35);
+  border-radius: 8px; padding: 5px 11px;
+  font-size: 0.82rem; white-space: nowrap;
+  color: #1a3a5c; font-weight: 600;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.12);
+  pointer-events: none; display: none; z-index: 20;
+}
+
+/* ── STRIP ── */
+.dest-strip {
+  width: 100%; max-width: 360px; height: 50px;
+  background: rgba(20,15,45,0.6);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(150,170,255,0.25); border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden; margin-bottom: 14px;
+  box-shadow: 0 4px 16px rgba(80,50,180,0.25);
+}
+#stripText { font-size: 1.05rem; font-weight: 600; color: rgba(230,235,255,0.9); transition: color 0.3s; }
+
+/* ── BUTTON ── */
+.spin-btn {
+  padding: 14px 48px; font-size: 1.15rem; font-weight: 700; letter-spacing: 2px;
+  background: linear-gradient(135deg, #d63384, #f5a623);
+  border: none; border-radius: 50px; color: white; cursor: pointer;
+  box-shadow: 0 0 30px rgba(214,51,132,0.45), 0 6px 20px rgba(214,51,132,0.5);
+  transition: transform 0.2s, box-shadow 0.2s, opacity 0.2s;
+  margin-bottom: 22px;
+  -webkit-tap-highlight-color: transparent;
+}
+.spin-btn:hover:not(:disabled) { transform: scale(1.05); box-shadow: 0 0 50px rgba(214,51,132,0.65), 0 10px 28px rgba(214,51,132,0.6); }
+.spin-btn:active:not(:disabled) { transform: scale(0.97); }
+.spin-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* ── RESULT CARD ── */
+.result-card {
+  width: 100%; max-width: 480px;
+  background: rgba(18,15,40,0.72);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(150,170,255,0.18);
+  border-radius: 22px; padding: 22px;
+  box-shadow: 0 0 40px rgba(80,50,180,0.25), 0 12px 40px rgba(0,0,0,0.5);
+  display: none; animation: slideUp 0.5s cubic-bezier(.22,1,.36,1);
+}
+.result-card.visible { display: block; }
+@keyframes slideUp { from { transform: translateY(28px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+.dest-header { display: flex; gap: 13px; align-items: center; margin-bottom: 15px; padding-bottom: 15px; border-bottom: 1px solid rgba(150,170,255,0.15); }
+.dest-flag { font-size: 2.8rem; flex-shrink: 0; }
+.dest-title h2 {
+  font-size: 1.65rem; font-weight: 800;
+  background: linear-gradient(135deg, #ff7eb3, #ffd166 50%, #5eead4);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+}
+.dest-title .en-name { font-size: 0.8rem; color: rgba(200,210,240,0.55); margin-top: 3px; }
+.dest-desc { font-size: 0.85rem; color: rgba(220,225,245,0.85); line-height: 1.65; margin-bottom: 18px; }
+
+.sec-title {
+  font-size: 0.7rem; text-transform: uppercase; letter-spacing: 2.5px;
+  color: #5eead4; margin-bottom: 9px;
+  display: flex; align-items: center; gap: 7px; font-weight: 700;
+}
+.sec-title::after { content: ''; flex: 1; height: 1px; background: rgba(94,234,212,0.25); }
+
+.attractions { display: grid; gap: 7px; margin-bottom: 18px; }
+.attr-item { display: flex; gap: 10px; align-items: flex-start; background: rgba(40,35,75,0.5); border: 1px solid rgba(150,170,255,0.12); border-radius: 10px; padding: 9px 12px; }
+.attr-icon { font-size: 1.1rem; flex-shrink: 0; margin-top: 1px; }
+.attr-name { font-size: 0.88rem; font-weight: 600; color: rgba(235,240,255,0.95); margin-bottom: 2px; }
+.attr-detail { font-size: 0.76rem; color: rgba(200,210,240,0.65); line-height: 1.5; }
+
+.transport-box { background: rgba(94,234,212,0.06); border: 1px solid rgba(94,234,212,0.18); border-radius: 12px; padding: 11px; margin-bottom: 13px; }
+.trans-item { display: flex; gap: 8px; align-items: flex-start; font-size: 0.81rem; color: rgba(220,225,245,0.8); padding: 6px 0; border-bottom: 1px solid rgba(94,234,212,0.1); line-height: 1.5; }
+.trans-item:last-child { border-bottom: none; padding-bottom: 0; }
+.trans-icon { flex-shrink: 0; margin-top: 1px; }
+
+.best-time { background: rgba(255,209,102,0.08); border: 1px solid rgba(255,209,102,0.25); border-radius: 10px; padding: 10px 12px; margin-bottom: 20px; font-size: 0.81rem; color: rgba(255,224,160,0.95); line-height: 1.5; font-weight: 500; }
+
+/* ── AI GUIDE ── */
+.ai-section { border-top: 1px solid rgba(150,170,255,0.15); padding-top: 18px; }
+
+.api-key-box { background: rgba(40,35,75,0.4); border: 1px solid rgba(150,170,255,0.15); border-radius: 14px; padding: 15px; }
+.api-key-box p { font-size: 0.8rem; color: rgba(200,210,240,0.7); margin-bottom: 12px; line-height: 1.65; }
+.api-key-row { display: flex; gap: 8px; }
+.api-key-row input {
+  flex: 1; padding: 9px 12px;
+  background: rgba(20,15,45,0.6); border: 1px solid rgba(150,170,255,0.2);
+  border-radius: 8px; color: #e8eaf6; font-size: 0.82rem; outline: none; font-family: inherit;
+  min-width: 0;
+}
+.api-key-row input:focus { border-color: rgba(94,234,212,0.6); }
+.api-key-row input::placeholder { color: rgba(200,210,240,0.35); }
+.api-enable-btn { padding: 9px 16px; background: #14b8a6; color: white; border: none; border-radius: 8px; font-weight: 700; font-size: 0.82rem; cursor: pointer; white-space: nowrap; transition: opacity 0.2s; -webkit-tap-highlight-color: transparent; }
+.api-enable-btn:hover { opacity: 0.85; }
+
+.chat-box { background: rgba(20,15,45,0.5); border: 1px solid rgba(150,170,255,0.18); border-radius: 14px; overflow: hidden; }
+.chat-messages { height: 230px; overflow-y: auto; padding: 13px; display: flex; flex-direction: column; gap: 9px; -webkit-overflow-scrolling: touch; }
+.chat-messages::-webkit-scrollbar { width: 3px; }
+.chat-messages::-webkit-scrollbar-thumb { background: rgba(150,170,255,0.3); border-radius: 2px; }
+
+.msg-user {
+  align-self: flex-end; max-width: 85%; padding: 8px 12px; border-radius: 12px 12px 3px 12px;
+  background: rgba(255,126,179,0.15); border: 1px solid rgba(255,126,179,0.3);
+  font-size: 0.83rem; line-height: 1.55; color: rgba(255,235,245,0.95);
+  white-space: pre-wrap; word-wrap: break-word;
+}
+.msg-ai {
+  align-self: flex-start; max-width: 90%; padding: 8px 12px; border-radius: 12px 12px 12px 3px;
+  background: rgba(94,234,212,0.1); border: 1px solid rgba(94,234,212,0.28);
+  font-size: 0.83rem; line-height: 1.6; color: rgba(220,245,240,0.92);
+  white-space: pre-wrap; word-wrap: break-word;
+}
+.msg-ai.typing { opacity: 0.65; }
+.msg-ai.typing::after { content: ' ●●●'; animation: blink 1s infinite; }
+@keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+.chat-footer { display: flex; border-top: 1px solid rgba(150,170,255,0.15); }
+.chat-footer input {
+  flex: 1; padding: 11px 14px; background: transparent;
+  border: none; color: #e8eaf6; font-size: 0.85rem; outline: none; font-family: inherit;
+  min-width: 0;
+}
+.chat-footer input::placeholder { color: rgba(200,210,240,0.4); }
+.chat-send { padding: 11px 16px; background: transparent; border: none; border-left: 1px solid rgba(150,170,255,0.15); color: #5eead4; cursor: pointer; font-size: 1.05rem; transition: background 0.2s; -webkit-tap-highlight-color: transparent; }
+.chat-send:hover:not(:disabled) { background: rgba(94,234,212,0.1); }
+.chat-send:disabled { opacity: 0.35; cursor: not-allowed; }
+
+.ai-reset { font-size: 0.72rem; color: rgba(200,210,240,0.4); text-align: right; margin-top: 7px; cursor: pointer; text-decoration: underline; }
+.ai-reset:hover { color: rgba(200,210,240,0.7); }
+
+.ai-hint { font-size: 0.75rem; color: rgba(94,234,212,0.85); margin-top: 9px; padding: 7px 10px; background: rgba(94,234,212,0.08); border-radius: 8px; line-height: 1.5; }
+
+/* ── JACKPOT EFFECTS ── */
+#fxCanvas {
+  position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  z-index: 100; pointer-events: none;
+}
+.flash-overlay {
+  position: fixed; inset: 0; z-index: 99; pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(255,240,180,0.85) 0%, rgba(255,200,100,0.55) 30%, rgba(214,51,132,0.3) 60%, transparent 80%);
+  opacity: 0; transition: opacity 0.15s;
+}
+.flash-overlay.active { animation: flashAnim 0.7s ease-out; }
+@keyframes flashAnim {
+  0% { opacity: 0; }
+  15% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.jackpot-text {
+  position: fixed; top: 35%; left: 50%; transform: translate(-50%, -50%) scale(0.3);
+  z-index: 101; pointer-events: none;
+  font-size: 3.5rem; font-weight: 900; letter-spacing: 4px;
+  background: linear-gradient(135deg, #ffd700 0%, #ff6b9d 50%, #ffd700 100%);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+  text-shadow: 0 0 40px rgba(255,215,0,0.8);
+  filter: drop-shadow(0 0 20px rgba(255,200,100,0.9));
+  opacity: 0;
+}
+.jackpot-text.active { animation: jackpotPop 1.4s cubic-bezier(.22,1.6,.36,1); }
+@keyframes jackpotPop {
+  0%   { transform: translate(-50%, -50%) scale(0.3) rotate(-15deg); opacity: 0; }
+  25%  { transform: translate(-50%, -50%) scale(1.2) rotate(3deg); opacity: 1; }
+  45%  { transform: translate(-50%, -50%) scale(1) rotate(-2deg); opacity: 1; }
+  85%  { transform: translate(-50%, -50%) scale(1) rotate(0deg); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(0.85) rotate(0deg); opacity: 0; }
+}
+@media (max-width: 480px) {
+  .jackpot-text { font-size: 2.4rem; letter-spacing: 2px; }
+}
+.globe-wrap.jackpot {
+  animation: globeShake 0.6s ease-in-out;
+}
+@keyframes globeShake {
+  0%, 100% { transform: scale(1); }
+  20% { transform: scale(1.06) rotate(-2deg); }
+  40% { transform: scale(1.04) rotate(2deg); }
+  60% { transform: scale(1.06) rotate(-1deg); }
+  80% { transform: scale(1.03) rotate(1deg); }
+}
+#globeCanvas.jackpot-glow {
+  animation: globeGlow 1.2s ease-out;
+}
+@keyframes globeGlow {
+  0%   { box-shadow: 0 0 60px rgba(80,140,255,0.45), 0 0 120px rgba(120,80,220,0.3), 0 8px 32px rgba(0,0,0,0.6); }
+  30%  { box-shadow: 0 0 100px rgba(255,215,0,0.9), 0 0 200px rgba(255,107,157,0.7), 0 0 280px rgba(255,200,100,0.5); }
+  100% { box-shadow: 0 0 60px rgba(80,140,255,0.45), 0 0 120px rgba(120,80,220,0.3), 0 8px 32px rgba(0,0,0,0.6); }
+}
+
+/* ── MOBILE RWD ── */
+@media (max-width: 480px) {
+  .app { padding: 16px 12px 60px; }
+  h1 { font-size: 1.6rem; }
+  .subtitle { font-size: 0.75rem; }
+  .spin-btn { padding: 13px 38px; font-size: 1.05rem; letter-spacing: 1.5px; }
+  .result-card { padding: 18px; border-radius: 18px; }
+  .dest-flag { font-size: 2.4rem; }
+  .dest-title h2 { font-size: 1.4rem; }
+  .dest-desc { font-size: 0.82rem; }
+  .api-key-row { flex-direction: column; }
+  .api-enable-btn { width: 100%; padding: 10px; }
+  .chat-messages { height: 260px; }
+}
+</style>
+</head>
+<body>
+
+<canvas id="bgCanvas"></canvas>
+<canvas id="fxCanvas"></canvas>
+<div class="flash-overlay" id="flashOverlay"></div>
+<div class="jackpot-text" id="jackpotText">✨ 探索成功 ✨</div>
+
+<div class="app">
+  <h1>🌍 全球旅遊轉盤</h1>
+  <p class="subtitle">World Travel Spinner &nbsp;·&nbsp; 點擊地球光點或隨機探索世界</p>
+
+  <div class="globe-wrap" id="globeWrap">
+    <canvas id="globeCanvas"></canvas>
+    <div class="globe-overlay"></div>
+    <div class="globe-loading" id="globeLoading">🌐 載入世界地圖...</div>
+    <div id="tooltip"></div>
+  </div>
+
+  <div class="dest-strip">
+    <span id="stripText">✨ 點擊地球上的光點，或按下方按鈕</span>
+  </div>
+
+  <button class="spin-btn" id="spinBtn" onclick="doSpin()">🎲 隨機探索</button>
+
+  <div class="result-card" id="resultCard">
+    <div id="destInfo"></div>
+    <div class="ai-section">
+      <div class="sec-title">🤖 AI 導遊 AI Travel Guide</div>
+      <div id="aiArea">
+        <div class="api-key-box" id="apiKeyBox">
+          <p>輸入您的 <strong>Anthropic API Key</strong> 啟用 AI 導遊。<br>
+          AI 導遊將用繁體中文回答您對此目的地的所有旅遊問題。<br>
+          <span style="color:rgba(255,200,80,0.7)">Key 僅儲存於本次瀏覽器記憶體，不會上傳或儲存。</span></p>
+          <div class="api-key-row">
+            <input type="password" id="apiKeyInput" placeholder="sk-ant-api03-..." />
+            <button class="api-enable-btn" onclick="enableAI()">啟用</button>
+          </div>
+        </div>
+        <div id="chatBox" style="display:none">
+          <div class="chat-box">
+            <div class="chat-messages" id="chatMessages"></div>
+            <div class="chat-footer">
+              <input type="text" id="chatInput" placeholder="問問我關於這個目的地..."
+                     onkeydown="if(event.key==='Enter'){sendChat();}" />
+              <button class="chat-send" id="sendBtn" onclick="sendChat()">➤</button>
+            </div>
+          </div>
+          <div class="ai-hint">💡 可問：推薦幾天行程？最好吃的在哪？幾月去最好？簽證要注意什麼？</div>
+          <div class="ai-reset" onclick="resetApiKey()">更換 API Key</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+<script>
+'use strict';
+
+// ═══════════════════════════════════════════════════
+// DESTINATIONS DATA (30 cities, coords: [lon, lat])
+// ═══════════════════════════════════════════════════
+const DESTINATIONS = [
+  {
+    zh: "東京", en: "Tokyo, Japan", flag: "🇯🇵", coords: [139.69, 35.69],
+    desc: "日本首都，超級都市融合傳統與現代。美食、時尚、神社與霓虹燈的終極集合地。\nJapan's hypermodern capital blending ancient temples with neon-lit nightlife.",
+    attractions: [
+      { icon: "⛩️", name: "淺草寺 Senso-ji Temple", detail: "東京最古老寺廟，仲見世商店街必逛，全年開放" },
+      { icon: "🗼", name: "東京鐵塔 Tokyo Tower", detail: "333m高，夜景絕美，附近芝公園散步超舒服" },
+      { icon: "🌸", name: "新宿御苑 Shinjuku Gyoen", detail: "春天賞櫻聖地，佔地58公頃，外國遊客可飲酒" },
+      { icon: "🎮", name: "秋葉原 Akihabara", detail: "電器、動漫、電玩天堂，扭蛋機一整排超壯觀" }
+    ],
+    transport: [
+      { icon: "✈️", info: "成田/羽田機場 → 市區約 60–90 分鐘，N'EX 特急最方便" },
+      { icon: "🚇", info: "Tokyo Metro + 都營地鐵覆蓋全市，建議買 IC Suica 卡" },
+      { icon: "🚄", info: "新幹線從東京站出發可達全日本主要城市" },
+      { icon: "🚌", info: "機場利木津巴士可直達各大飯店" }
+    ],
+    best: "🌸 最佳時節：3–5月賞櫻 / 10–11月楓葉"
+  },
+  {
+    zh: "巴黎", en: "Paris, France", flag: "🇫🇷", coords: [2.35, 48.85],
+    desc: "光之城，藝術、時尚與美食的永恆首都。塞納河畔的浪漫，一生必去一次。\nCity of Light — romance, haute cuisine, and world-class art on every corner.",
+    attractions: [
+      { icon: "🗼", name: "艾菲爾鐵塔 Eiffel Tower", detail: "324m地標，整點閃燈 5 分鐘，提前網路訂票省排隊" },
+      { icon: "🖼️", name: "羅浮宮 Musée du Louvre", detail: "世界最大博物館，館藏 35,000 件，必看蒙娜麗莎" },
+      { icon: "⛪", name: "聖母院 Notre-Dame de Paris", detail: "哥德式建築經典，大火後修復重開" },
+      { icon: "🎡", name: "蒙馬特 Montmartre", detail: "藝術家聚集地，聖心堂可俯瞰全市" }
+    ],
+    transport: [
+      { icon: "✈️", info: "戴高樂機場（CDG）→ 市區 RER B 線約 35 分鐘" },
+      { icon: "🚇", info: "地鐵（Métro）16 條線路，t+ 票單程 €2.15" },
+      { icon: "🚄", info: "Eurostar 可達倫敦；TGV 連接歐洲各大城市" },
+      { icon: "🚴", info: "Vélib' 共享單車遍佈全市，沿塞納河騎行超浪漫" }
+    ],
+    best: "🌷 最佳時節：4–6月春季 / 9–10月秋季"
+  },
+  {
+    zh: "紐約", en: "New York City, USA", flag: "🇺🇸", coords: [-74.01, 40.71],
+    desc: "不夜城，全球金融、藝術、多元文化的超級大都會。每個街角都有故事。\nThe city that never sleeps — diversity, ambition, and endless energy.",
+    attractions: [
+      { icon: "🗽", name: "自由女神像 Statue of Liberty", detail: "渡輪前往，預約皇冠頂端需提前數月訂票" },
+      { icon: "🌳", name: "中央公園 Central Park", detail: "843 英畝都市綠洲，全年活動豐富" },
+      { icon: "🎭", name: "百老匯 Broadway", detail: "世界頂級音樂劇，TKTS 當日折扣票可省 50%" },
+      { icon: "🖼️", name: "大都會藝術博物館 The Met", detail: "館藏超 200 萬件，建議捐贈入場" }
+    ],
+    transport: [
+      { icon: "✈️", info: "JFK/Newark/LGA 三機場，AirTrain + 地鐵可達市區" },
+      { icon: "🚇", info: "地鐵（Subway）24 小時運營，OMNY 感應支付最方便" },
+      { icon: "🚕", info: "Uber/Lyft 普及；計程車起跳 $3.30" },
+      { icon: "🚶", info: "曼哈頓市區很適合步行" }
+    ],
+    best: "🍁 最佳時節：9–11月秋季（氣候宜人，楓葉美麗）"
+  },
+  {
+    zh: "巴里島", en: "Bali, Indonesia", flag: "🇮🇩", coords: [115.19, -8.65],
+    desc: "神的島嶼，熱帶天堂。印度教古廟、稻田梯田與絕美海灘的夢幻組合。\nIsland of the Gods — sacred temples, emerald rice terraces, and turquoise seas.",
+    attractions: [
+      { icon: "🌅", name: "烏魯瓦圖寺 Uluwatu Temple", detail: "懸崖上的古廟，夕陽 Kecak 火舞表演必看" },
+      { icon: "🌾", name: "德哥拉朗梯田 Tegallalang Rice Terrace", detail: "UNESCO 世界遺產級梯田，攝影聖地" },
+      { icon: "🐬", name: "努沙蘭邦岸 Nusa Lembongan", detail: "渡輪 30 分鐘，浮潛可見曼塔魟魚" },
+      { icon: "🛁", name: "烏布 Ubud", detail: "藝術文化中心，SPA 天堂，猴子森林" }
+    ],
+    transport: [
+      { icon: "✈️", info: "恩古拉萊機場（DPS）→ 庫塔計程車約 30 分鐘，$8–12" },
+      { icon: "🛵", info: "租機車最自由，約 $5–8/天；需國際駕照" },
+      { icon: "🚗", info: "包車司機 Full Day 約 $35–50" },
+      { icon: "🚌", info: "Kura-Kura Bus 旅遊巴士連接主要景區" }
+    ],
+    best: "☀️ 最佳時節：4–10月乾季"
+  },
+  {
+    zh: "羅馬", en: "Rome, Italy", flag: "🇮🇹", coords: [12.49, 41.90],
+    desc: "永恆之城，3,000 年歷史的露天博物館。古蹟、咖啡、義大利麵，步步皆驚喜。\nThe Eternal City — millennia of history, art, and la dolce vita.",
+    attractions: [
+      { icon: "🏛️", name: "羅馬競技場 Colosseum", detail: "西元 80 年建成，必買 SUPER 票含地下室" },
+      { icon: "⛪", name: "梵蒂岡 Vatican City", detail: "世界最小國家，西斯廷禮拜堂必看" },
+      { icon: "⛲", name: "許願池 Trevi Fountain", detail: "24 小時開放，背身投幣可再返羅馬" },
+      { icon: "🏺", name: "萬神殿 Pantheon", detail: "西元 125 年建成，穹頂工藝令人嘆服" }
+    ],
+    transport: [
+      { icon: "✈️", info: "菲烏米奇諾機場（FCO）→ 特米尼站 Leonardo Express 32 分鐘" },
+      { icon: "🚇", info: "地鐵 A/B/C 三線，步行遊覽古城更推薦" },
+      { icon: "🚌", info: "24/48/72 小時通票含地鐵+公車" },
+      { icon: "🛵", info: "電動 Scooter 出租，適合探索小巷" }
+    ],
+    best: "🌺 最佳時節：4–6月 / 9–10月"
+  },
+  {
+    zh: "雪梨", en: "Sydney, Australia", flag: "🇦🇺", coords: [151.21, -33.87],
+    desc: "南半球最迷人的海灣城市。歌劇院、邦迪海灘與大堡礁的完美出發點。\nDazzling harbour city — Opera House, Bondi Beach, and golden sunshine.",
+    attractions: [
+      { icon: "🎭", name: "雪梨歌劇院 Sydney Opera House", detail: "20 世紀最偉大建築之一，每日有導覽" },
+      { icon: "🌉", name: "海港大橋 Harbour Bridge", detail: "可爬橋頂（BridgeClimb），俯瞰港灣全景" },
+      { icon: "🏄", name: "邦迪海灘 Bondi Beach", detail: "Coastal Walk 沿岸步道風景絕美" },
+      { icon: "🦘", name: "塔龍加動物園 Taronga Zoo", detail: "渡輪可達，可見袋鼠、無尾熊" }
+    ],
+    transport: [
+      { icon: "✈️", info: "雪梨機場（SYD）→ 市區 Train 約 13 分鐘，Opal Card" },
+      { icon: "🚂", info: "Sydney Trains 鐵路連接大部分景區" },
+      { icon: "⛴️", info: "渡輪（Ferry）穿梭各海灣，最浪漫的交通方式" },
+      { icon: "🚌", info: "Opal Card 統一搭乘地鐵/公車/渡輪" }
+    ],
+    best: "☀️ 最佳時節：9–11月南半球春季 / 3–5月秋季"
+  },
+  {
+    zh: "伊斯坦堡", en: "Istanbul, Turkey", flag: "🇹🇷", coords: [28.98, 41.01],
+    desc: "唯一橫跨歐亞兩洲的城市。拜占庭、鄂圖曼與現代伊斯蘭文化的神奇交匯點。\nWhere Europe meets Asia — history, spice, and Byzantine splendor.",
+    attractions: [
+      { icon: "🕌", name: "藍色清真寺 Blue Mosque", detail: "六座叫拜塔，2 萬片藍白磁磚" },
+      { icon: "🏛️", name: "聖索菲亞大教堂 Hagia Sophia", detail: "537 年建成，先後為教堂與清真寺" },
+      { icon: "🛍️", name: "大巴扎 Grand Bazaar", detail: "世界最古老室內市場，4,000 間店舖" },
+      { icon: "🚢", name: "博斯普魯斯遊船", detail: "歐亞兩岸風景，日落時分最迷人" }
+    ],
+    transport: [
+      { icon: "✈️", info: "伊斯坦堡機場（IST）→ 市區 Metro M11 線約 40 分鐘" },
+      { icon: "🚇", info: "地鐵/電車（Tramvay），Istanbulkart 感應卡" },
+      { icon: "⛴️", info: "渡輪（Vapur）穿越海峽往來歐亞兩側" },
+      { icon: "🚡", info: "古老纜車 Tünel（1875年建造）世界第二古老地下鐵" }
+    ],
+    best: "🌷 最佳時節：4–5月鬱金香季 / 9–11月秋高氣爽"
+  },
+  {
+    zh: "馬丘比丘", en: "Machu Picchu, Peru", flag: "🇵🇪", coords: [-72.54, -13.16],
+    desc: "天空之城，印加帝國最神秘的遺址。安地斯山脈雲霧間的世界奇蹟，震撼靈魂。\nThe Lost City of the Incas — a wonder floating above the clouds.",
+    attractions: [
+      { icon: "🏔️", name: "太陽神廟 Temple of the Sun", detail: "冬至/夏至日出光線精準穿越窗口" },
+      { icon: "⛰️", name: "瓦伊納比丘山 Huayna Picchu", detail: "需提前預約（限 400 人/天），俯瞰全景" },
+      { icon: "🦙", name: "庫斯科古城 Cusco", detail: "印加帝國首都，海拔 3,400m 先適應高反" },
+      { icon: "🌄", name: "太陽門 Inti Punku", detail: "徒步 2–3 小時，俯瞰遺址最佳角度" }
+    ],
+    transport: [
+      { icon: "✈️", info: "飛利馬（LIM）→ 庫斯科（CUZ）約 1.5 小時" },
+      { icon: "🚂", info: "庫斯科 → 阿瓜斯卡連特斯 火車約 1.5–3 小時" },
+      { icon: "🚌", info: "阿瓜斯卡連特斯 → 遺址 公車 25 分鐘" },
+      { icon: "⚠️", info: "入場需提前在官網預約！每日限量" }
+    ],
+    best: "🌤️ 最佳時節：5–10月乾季"
+  },
+  {
+    zh: "杜拜", en: "Dubai, UAE", flag: "🇦🇪", coords: [55.30, 25.20],
+    desc: "沙漠中崛起的未來之城。世界最高樓、人工棕櫚島與奢華購物的極致體驗。\nCity of superlatives — tallest, largest, most dazzling.",
+    attractions: [
+      { icon: "🏙️", name: "哈里發塔 Burj Khalifa", detail: "828m 世界最高樓，At The Top 觀景台必去" },
+      { icon: "🛍️", name: "杜拜購物中心 Dubai Mall", detail: "世界最大購物中心，含室內滑雪場" },
+      { icon: "🌴", name: "棕櫚島 Palm Jumeirah", detail: "人工島奇景，阿特蘭蒂斯水上樂園" },
+      { icon: "🏜️", name: "沙漠吉普車 Desert Safari", detail: "4WD 衝沙 + 駱駝 + BBQ 晚餐，必玩" }
+    ],
+    transport: [
+      { icon: "✈️", info: "杜拜機場（DXB）→ 市區 Metro 紅線約 25–40 分鐘" },
+      { icon: "🚇", info: "杜拜 Metro 紅線/綠線，NOL 卡感應" },
+      { icon: "🚕", info: "RTA 計程車安全；Careem App 普及" },
+      { icon: "⛵", info: "傳統水上計程車 Abra，AED 1/人最便宜" }
+    ],
+    best: "❄️ 最佳時節：11–3月涼季（夏季 45°C 不建議）"
+  },
+  {
+    zh: "巴塞隆納", en: "Barcelona, Spain", flag: "🇪🇸", coords: [2.17, 41.38],
+    desc: "高第奇幻建築之城。加泰隆尼亞文化、地中海陽光、世界頂級足球的完美融合。\nGaudí's city — surreal architecture, tapas, and Mediterranean bliss.",
+    attractions: [
+      { icon: "⛪", name: "聖家堂 Sagrada Família", detail: "高第畢生之作，必提前網路訂票" },
+      { icon: "🌀", name: "桂爾公園 Park Güell", detail: "馬賽克藝術，俯瞰全市，每日限量入場" },
+      { icon: "🏖️", name: "巴塞羅內塔海灘 Barceloneta", detail: "地中海海灘，Tapas + Sangria 超享受" },
+      { icon: "⚽", name: "諾坎普球場 Camp Nou", detail: "巴塞隆納足球俱樂部主場，館內博物館必看" }
+    ],
+    transport: [
+      { icon: "✈️", info: "巴塞隆納機場（BCN）→ 市區 Aerobus 35 分鐘" },
+      { icon: "🚇", info: "地鐵 8 條線，T-Casual 10 次票 €11.35" },
+      { icon: "🚌", info: "Bus Turístic 觀光巴士一日/兩日票" },
+      { icon: "🚲", info: "Bicing 共享單車，沿海岸線騎行最推薦" }
+    ],
+    best: "🌞 最佳時節：5–6月 / 9–10月"
+  },
+  {
+    zh: "京都", en: "Kyoto, Japan", flag: "🇯🇵", coords: [135.77, 35.01],
+    desc: "日本千年古都，保存最完整的傳統文化。神社、抹茶、藝伎，時光彷彿靜止。\nJapan's ancient capital — zen gardens, geisha, and a thousand shrines.",
+    attractions: [
+      { icon: "⛩️", name: "伏見稻荷大社 Fushimi Inari", detail: "萬座鳥居隧道，24 小時開放，清晨最美" },
+      { icon: "🎋", name: "嵐山竹林 Arashiyama Bamboo", detail: "翠綠竹林步道，渡月橋散步超愜意" },
+      { icon: "🍵", name: "祇園花見小路 Gion", detail: "傳統藝伎街，清晨或傍晚最有氛圍" },
+      { icon: "🏯", name: "金閣寺 Kinkaku-ji", detail: "金箔覆蓋的禪宗寺廟，倒影湖面如畫" }
+    ],
+    transport: [
+      { icon: "✈️", info: "關西機場（KIX）→ 京都 Haruka 特急約 75 分鐘" },
+      { icon: "🚌", info: "市公車是最主要交通，一日乘車券 ¥700 最划算" },
+      { icon: "🚲", info: "腳踏車出租（¥1,000–1,500/天），最適合古都探索" },
+      { icon: "🚃", info: "嵐電路面電車 + 地鐵烏丸線串連各景區" }
+    ],
+    best: "🍁 最佳時節：3–4月賞櫻 / 11月中下旬楓葉"
+  },
+  {
+    zh: "開普敦", en: "Cape Town, South Africa", flag: "🇿🇦", coords: [18.42, -33.93],
+    desc: "彩虹之國最閃耀的明珠。桌山、企鵝海灘、好望角與一流葡萄酒的非凡組合。\nAfrica's most spectacular city — mountains meet ocean, penguins meet wine.",
+    attractions: [
+      { icon: "🏔️", name: "桌山 Table Mountain", detail: "纜車登頂，360° 俯瞰開普敦灣" },
+      { icon: "🐧", name: "波德斯海灘 Boulders Beach", detail: "與非洲企鵝近距離接觸，超萌！" },
+      { icon: "🌊", name: "好望角 Cape of Good Hope", detail: "非洲最西南端，Cape Point 燈塔震撼" },
+      { icon: "🍷", name: "斯泰倫博斯 Stellenbosch", detail: "世界頂級葡萄酒莊，試酒行程超值" }
+    ],
+    transport: [
+      { icon: "✈️", info: "開普敦機場（CPT）→ 市區計程車約 25 分鐘" },
+      { icon: "🚌", info: "MyCiTi BRT 公車，Myconnect 卡" },
+      { icon: "🚗", info: "租車自駕最自由，沿 Chapman's Peak Drive 風景絕美" },
+      { icon: "🚂", info: "Cape Town Train 觀光線（白天搭較安全）" }
+    ],
+    best: "☀️ 最佳時節：11–3月南半球夏季"
+  },
+  {
+    zh: "馬拉喀什", en: "Marrakech, Morocco", flag: "🇲🇦", coords: [-7.99, 31.63],
+    desc: "紅城，北非最魔幻的古老迷宮。香料、皮革工坊與撒哈拉沙漠，感官全面衝擊。\nThe Red City — labyrinthine medina, spice markets, and Saharan mystique.",
+    attractions: [
+      { icon: "🕌", name: "吉馬廣場 Djemaa el-Fna", detail: "世界最熱鬧廣場，蛇舞、說書、美食，UNESCO 非遺" },
+      { icon: "🏰", name: "巴西亞宮 Bahia Palace", detail: "19 世紀奢華宮殿，精美伊斯蘭裝飾" },
+      { icon: "🌿", name: "馬約爾花園 Majorelle Garden", detail: "伊夫聖羅蘭的鈷藍花園，植物天堂" },
+      { icon: "👘", name: "古城皮革染坊 Chouara Tannery", detail: "從高處俯瞰彩色染缸最震撼" }
+    ],
+    transport: [
+      { icon: "✈️", info: "馬拉喀什機場（RAK）→ 廣場計程車約 15 分鐘（先議價）" },
+      { icon: "🚌", info: "ALSA 公車，MAD 20，最便宜" },
+      { icon: "🛺", info: "馬車（Calèche）特色交通，先談好價格" },
+      { icon: "👣", info: "古城 Medina 徒步最佳，建議聘請嚮導" }
+    ],
+    best: "🌸 最佳時節：3–5月 / 9–11月（夏季 40°C 避開）"
+  },
+  {
+    zh: "里約熱內盧", en: "Rio de Janeiro, Brazil", flag: "🇧🇷", coords: [-43.17, -22.91],
+    desc: "奇異的熱帶都市。基督山俯瞰城市，科帕卡巴納海灘，嘉年華的狂熱靈魂。\nMarvellous City — Christ the Redeemer, Carnival, and Copacabana.",
+    attractions: [
+      { icon: "✝️", name: "基督救世主像 Christ the Redeemer", detail: "38m 高，科科瓦多山頂，必搭 Cog Train" },
+      { icon: "🏖️", name: "科帕卡巴納 Copacabana Beach", detail: "4km 世界最著名海灘" },
+      { icon: "🌄", name: "麵包山 Sugarloaf Mountain", detail: "兩段式纜車登頂，鳥瞰里約海灣全景" },
+      { icon: "🎺", name: "薩姆巴遊行 Sambódromo", detail: "每年 2–3 月嘉年華，全球最盛大派對" }
+    ],
+    transport: [
+      { icon: "✈️", info: "加利昂機場（GIG）→ 市區 BRT 約 40 分鐘" },
+      { icon: "🚇", info: "地鐵 4 條線覆蓋南區與市中心，RioCard" },
+      { icon: "🚌", info: "BRT 公車連接各主要景區" },
+      { icon: "🚕", info: "99 App / Uber 安全可靠，夜間強烈建議叫車" }
+    ],
+    best: "🌞 最佳時節：9–3月南半球夏季（嘉年華 2月）"
+  },
+  {
+    zh: "新加坡", en: "Singapore", flag: "🇸🇬", coords: [103.82, 1.35],
+    desc: "獅城，東南亞最整潔、安全的花園城市。多元種族文化與世界級美食的彈丸之地。\nGarden City — multicultural, immaculate, and outstandingly delicious.",
+    attractions: [
+      { icon: "🌿", name: "濱海灣花園 Gardens by the Bay", detail: "Flower Dome 超大溫室 + 擎天樹夜間燈光秀" },
+      { icon: "🎰", name: "濱海灣金沙 Marina Bay Sands", detail: "屋頂無邊際泳池；觀景台對公眾開放，S$23" },
+      { icon: "🦁", name: "夜間動物園 Night Safari", detail: "世界第一夜間動物園，超特別體驗" },
+      { icon: "🍜", name: "牛車水 + 小印度", detail: "多元文化美食，麥士威熟食中心必吃" }
+    ],
+    transport: [
+      { icon: "✈️", info: "樟宜機場（SIN）全球最佳，MRT 約 30 分鐘至市區" },
+      { icon: "🚇", info: "MRT 覆蓋全島，EZ-Link 卡感應" },
+      { icon: "🚌", info: "公車與 MRT 同一 EZ-Link 卡，轉乘有優惠" },
+      { icon: "🚖", info: "Grab（東南亞 Uber）方便可靠" }
+    ],
+    best: "🌦️ 全年皆可旅遊，1–3月較乾燥涼爽"
+  },
+  {
+    zh: "首爾", en: "Seoul, South Korea", flag: "🇰🇷", coords: [126.98, 37.57],
+    desc: "韓流發源地，美食、美妝、流行文化與五千年歷史並存的活力都市。\nK-pop, K-drama, K-food — Seoul is Asia's coolest capital.",
+    attractions: [
+      { icon: "🏯", name: "景福宮 Gyeongbokgung Palace", detail: "朝鮮王朝最大宮殿，租韓服入場超美" },
+      { icon: "🛍️", name: "明洞 Myeongdong", detail: "美妝購物天堂，路邊小吃一字排開" },
+      { icon: "🌉", name: "南山首爾塔 N Seoul Tower", detail: "纜車登頂，情侶鎖牆，夜景無敵" },
+      { icon: "🎭", name: "弘大 Hongdae", detail: "獨立藝術、街頭表演、年輕人夜生活" }
+    ],
+    transport: [
+      { icon: "✈️", info: "仁川機場（ICN）→ 市區 AREX 直達線約 43 分鐘" },
+      { icon: "🚇", info: "首爾地鐵 9 條線，T-money 卡感應" },
+      { icon: "🚌", info: "廣域/市內公車覆蓋全市，同一 T-money 卡" },
+      { icon: "🚕", info: "KakaoTaxi App 叫車，比路邊招車安全" }
+    ],
+    best: "🌸 最佳時節：4月賞櫻 / 10–11月楓葉"
+  },
+  {
+    zh: "台北", en: "Taipei, Taiwan", flag: "🇹🇼", coords: [121.56, 25.03],
+    desc: "美食之都，夜市文化、101 地標與親切人情味的寶島首都。CP 值全球最高。\nFoodie paradise — night markets, bubble tea birthplace, and warm hospitality.",
+    attractions: [
+      { icon: "🏙️", name: "台北 101", detail: "508m 高，89F 室外觀景台俯瞰全市" },
+      { icon: "🌙", name: "士林夜市 Shilin Night Market", detail: "台灣最大夜市，大雞排、珍珠奶茶發源地" },
+      { icon: "⛩️", name: "龍山寺 Longshan Temple", detail: "1738 年建立，台北最古老廟宇" },
+      { icon: "🌿", name: "陽明山國家公園", detail: "市區 30 分鐘即達，溫泉、夜景皆宜" }
+    ],
+    transport: [
+      { icon: "✈️", info: "桃園機場（TPE）→ 市區機場捷運約 35 分鐘，NT$160" },
+      { icon: "🚇", info: "台北捷運 6 條線，悠遊卡感應" },
+      { icon: "🚲", info: "YouBike 共享單車遍佈全市，半小時 NT$10" },
+      { icon: "🚕", info: "LINE TAXI / Uber 叫車方便，起跳 NT$85" }
+    ],
+    best: "🌺 最佳時節：10–12月秋季；7–9月颱風季注意"
+  },
+  {
+    zh: "香港", en: "Hong Kong", flag: "🇭🇰", coords: [114.16, 22.31],
+    desc: "東方之珠，維多利亞港夜景是全球三大夜景之一。購物、美食、山海共存奇景。\nPearl of the Orient — jaw-dropping skyline, dim sum, and sensational shopping.",
+    attractions: [
+      { icon: "🌃", name: "維多利亞峰 The Peak", detail: "纜車登頂（Peak Tram），俯瞰全港夜景" },
+      { icon: "⛴️", name: "天星小輪 Star Ferry", detail: "港島↔九龍，HK$3.4 全球最物超所值渡輪" },
+      { icon: "🏮", name: "廟街夜市 Temple Street", detail: "算命、粵劇、地道小吃，庶民文化縮影" },
+      { icon: "🌊", name: "赤柱 Stanley Market", detail: "海景市集，西式餐廳林立" }
+    ],
+    transport: [
+      { icon: "✈️", info: "香港機場（HKG）→ 市區機場快線 24 分鐘，HK$115" },
+      { icon: "🚇", info: "MTR 地鐵，八達通（Octopus）卡通用所有交通" },
+      { icon: "🚌", info: "雙層巴士上層前排，欣賞港景一流，HK$4–10 起" },
+      { icon: "🚠", info: "昂坪 360 纜車（大嶼山）到大佛必搭" }
+    ],
+    best: "🍂 最佳時節：10–12月秋季（25°C 涼爽）"
+  },
+  {
+    zh: "曼谷", en: "Bangkok, Thailand", flag: "🇹🇭", coords: [100.52, 13.75],
+    desc: "微笑之都，廟宇金光閃爍、街邊美食無窮無盡，夜生活與水上市場同樣精彩。\nCity of Angels — gilded temples, street food paradise, and vibrant nightlife.",
+    attractions: [
+      { icon: "🏛️", name: "大皇宮 Grand Palace", detail: "曼谷最重要景點，需著正式服裝入場" },
+      { icon: "🌅", name: "黎明寺 Wat Arun", detail: "昭披耶河畔，日落黃金時刻最美" },
+      { icon: "🛶", name: "丹能沙朵水上市場", detail: "傳統木舟市集，色彩繽紛熱帶水果" },
+      { icon: "🛍️", name: "恰圖恰週末市場 Chatuchak", detail: "全球最大戶外市集，8,000 個攤位，週六日限定" }
+    ],
+    transport: [
+      { icon: "✈️", info: "素萬那普機場（BKK）→ 市區 Airport Rail Link 約 30 分鐘" },
+      { icon: "🚇", info: "BTS 空鐵 + MRT 地鐵，Rabbit Card 感應" },
+      { icon: "🚤", info: "昭披耶河快艇觀光又實用，฿15–40" },
+      { icon: "🛺", info: "嘟嘟車（Tuk-Tuk）先議價；Grab App 更透明" }
+    ],
+    best: "❄️ 最佳時節：11–2月涼季；3–5月酷熱，6–10月雨季"
+  },
+  {
+    zh: "阿姆斯特丹", en: "Amsterdam, Netherlands", flag: "🇳🇱", coords: [4.90, 52.37],
+    desc: "運河之城，自行車天國。梵谷、林布蘭的故鄉，鬱金香田與寬容文化的代名詞。\nVenice of the North — canals, bikes, world-class museums, and Dutch cheese.",
+    attractions: [
+      { icon: "🎨", name: "梵谷博物館 Van Gogh Museum", detail: "梵谷最大作品收藏，必提前線上訂票" },
+      { icon: "🏠", name: "安妮之家 Anne Frank House", detail: "二戰猶太少女日記原址，需提前 2–3 個月訂票" },
+      { icon: "⛵", name: "運河遊船 Canal Cruise", detail: "夜間燈光節 Light Festival 最精彩（11–1月）" },
+      { icon: "🌷", name: "庫肯霍夫花園 Keukenhof", detail: "3–5月開放，700萬株鬱金香，世界最美花園" }
+    ],
+    transport: [
+      { icon: "✈️", info: "史基浦機場（AMS）→ 中央車站 17 分鐘，€5.40" },
+      { icon: "🚲", info: "腳踏車是最道地的移動方式，租車約 €12–15/天" },
+      { icon: "🚋", info: "電車（Tram）覆蓋市中心，GVB day pass" },
+      { icon: "⛴️", info: "免費渡輪 GVB Ferry 橫越 IJ 河，通宵運行" }
+    ],
+    best: "🌷 最佳時節：4–5月鬱金香盛開；6–8月夏季活動多"
+  },
+  {
+    zh: "聖托里尼", en: "Santorini, Greece", flag: "🇬🇷", coords: [25.43, 36.40],
+    desc: "愛琴海上的藍白夢境。火山島懸崖、日落奇景與古老文明，世界最上鏡的島嶼。\nThe most photographed island — volcanic cliffs, blue domes, and epic sunsets.",
+    attractions: [
+      { icon: "🌇", name: "伊亞 Oia 日落", detail: "全球最美日落之一，傍晚前 2 小時占位" },
+      { icon: "🏺", name: "費拉 Fira 舊城", detail: "懸崖上的主要城鎮，坐纜車或騎驢上下" },
+      { icon: "🌋", name: "火山島健行 Nea Kameni", detail: "渡輪 30 分鐘，登上活火山口，泡天然溫泉" },
+      { icon: "🏖️", name: "紅沙灘 Red Beach", detail: "火山岩紅色礫石灘，浮潛水清澈" }
+    ],
+    transport: [
+      { icon: "✈️", info: "聖托里尼機場（JTR）→ 費拉市區計程車約 15 分鐘" },
+      { icon: "🚌", info: "KTEL 公車連接各村莊，€1.80–3" },
+      { icon: "🛵", info: "租機車/ATV 四輪車最自由，€20–40/天" },
+      { icon: "⛴️", info: "高速渡輪從雅典比雷埃夫斯港約 5–8 小時" }
+    ],
+    best: "☀️ 最佳時節：5–6月 / 9–10月"
+  },
+  {
+    zh: "維也納", en: "Vienna, Austria", flag: "🇦🇹", coords: [16.37, 48.21],
+    desc: "音樂之都，莫札特、貝多芬、舒伯特的故鄉。宮殿、咖啡館與古典音樂的永恆殿堂。\nCity of Music — imperial palaces, concert halls, and legendary coffee houses.",
+    attractions: [
+      { icon: "🎶", name: "維也納國家歌劇院 State Opera", detail: "世界頂級歌劇院，站票僅 €3–5" },
+      { icon: "👑", name: "美泉宮 Schönbrunn Palace", detail: "1,441 個房間的哈布斯堡夏宮" },
+      { icon: "☕", name: "中央咖啡館 Café Central", detail: "1876 年開業，佛洛伊德常客" },
+      { icon: "🖼️", name: "藝術史博物館", detail: "館藏拉斐爾、提香、維梅爾等大師之作" }
+    ],
+    transport: [
+      { icon: "✈️", info: "維也納機場（VIE）→ 市區 CAT 快線 16 分鐘，€14.90" },
+      { icon: "🚇", info: "U-Bahn 地鐵 5 條線 + 電車，24/48/72 小時通票" },
+      { icon: "🚲", info: "Citybike Wien 共享單車，第一小時免費" },
+      { icon: "🐎", info: "Fiaker 馬車觀光，€55起/20分鐘，古典體驗" }
+    ],
+    best: "🎄 最佳時節：5–6月 / 9–10月；12月聖誕市集歐洲最美之一"
+  },
+  {
+    zh: "雷克雅維克", en: "Reykjavik, Iceland", flag: "🇮🇸", coords: [-21.94, 64.13],
+    desc: "全球最北的首都，極光、火山、冰川與溫泉，大自然奇景的終極體驗地。\nLand of fire and ice — Northern Lights, geysers, and midnight sun.",
+    attractions: [
+      { icon: "🌌", name: "極光 Northern Lights (Aurora)", detail: "9–3月可見，晴天遠離市區，vedur.is 追蹤" },
+      { icon: "💧", name: "間歇泉 Geysir + 黃金瀑布 Gullfoss", detail: "黃金圈一日遊，距市區約 100km" },
+      { icon: "🌊", name: "藍湖溫泉 Blue Lagoon", detail: "地熱天藍色溫泉，必提前訂票" },
+      { icon: "🏔️", name: "瓦特納冰川 Vatnajökull", detail: "歐洲最大冰川，冰洞探險或冰川健行" }
+    ],
+    transport: [
+      { icon: "✈️", info: "凱夫拉維克機場（KEF）→ 市區 Flybus 約 45 分鐘" },
+      { icon: "🚌", info: "Strætó 公車覆蓋市區，Reykjavik City Card 含搭乘" },
+      { icon: "🚗", info: "租車自駕最推薦，可自由追極光及環島（1號公路）" },
+      { icon: "🚌", info: "參加一日遊旅遊巴士（Golden Circle）最方便" }
+    ],
+    best: "🌌 極光：9–3月；午夜陽光：6–7月；春秋（5/9月）均衡推薦"
+  },
+  {
+    zh: "布拉格", en: "Prague, Czech Republic", flag: "🇨🇿", coords: [14.42, 50.08],
+    desc: "百塔之城，中世紀老城幾乎完整保存。哥德式、巴洛克建築如童話世界般絕美。\nCity of a Hundred Spires — fairy-tale medieval streets and golden beer.",
+    attractions: [
+      { icon: "🏰", name: "布拉格城堡 Prague Castle", detail: "世界最大古堡建築群，聖維特大教堂俯瞰全市" },
+      { icon: "🌉", name: "查理大橋 Charles Bridge", detail: "1357年建成，30座聖人雕像，清晨最美" },
+      { icon: "⏰", name: "天文時鐘 Astronomical Clock", detail: "每整點機械人偶報時，1410 年建造" },
+      { icon: "🍺", name: "波西米亞啤酒館 Czech Pub", detail: "皮爾森啤酒發源地，$1–2/杯極划算" }
+    ],
+    transport: [
+      { icon: "✈️", info: "瓦茨拉夫機場（PRG）→ 市區公車+地鐵約 40 分鐘，CZK 40" },
+      { icon: "🚇", info: "地鐵 A/B/C 三線 + 電車，24/72 小時 pass" },
+      { icon: "🚋", info: "電車 22 號線穿越老城，觀光兼交通一舉兩得" },
+      { icon: "👣", info: "老城、小城、新城三區步行即可串連" }
+    ],
+    best: "🌸 最佳時節：4–6月 / 9–10月；12月聖誕市集超有氣氛"
+  },
+  {
+    zh: "墨西哥城", en: "Mexico City, Mexico", flag: "🇲🇽", coords: [-99.13, 19.43],
+    desc: "古老阿茲特克文明與殖民建築並存的超級都市。壁畫、辣椒、龍舌蘭與色彩爆炸。\nAncient Aztec capital reborn — murals, tacos, tequila, and vibrant chaos.",
+    attractions: [
+      { icon: "🏛️", name: "特奧蒂瓦坎 Teotihuacan", detail: "太陽金字塔高 65m，距市區 50km，清晨登頂避開人潮" },
+      { icon: "🎨", name: "芙烈達卡蘿故居 Casa Azul", detail: "藍房子博物館，必提前預約" },
+      { icon: "🌮", name: "街邊美食 Street Food", detail: "玉米塔可、鱷梨醬，$1–2 超滿足" },
+      { icon: "🏙️", name: "索卡洛廣場 Zócalo", detail: "拉丁美洲最大廣場，大教堂與國家宮殿壁畫" }
+    ],
+    transport: [
+      { icon: "✈️", info: "墨西哥城機場（MEX）→ 市區地鐵 1 號線約 20 分鐘，MXN$5" },
+      { icon: "🚇", info: "地鐵 12 條線，每程 MXN$5 全球最便宜" },
+      { icon: "🚕", info: "InDrive / Uber 叫車，比路邊計程車安全" },
+      { icon: "🚌", info: "Metrobús BRT 快速公車系統" }
+    ],
+    best: "🌤️ 最佳時節：11–4月乾季；5–10月雨季午後多雷陣雨"
+  },
+  {
+    zh: "開羅", en: "Cairo, Egypt", flag: "🇪🇬", coords: [31.24, 30.04],
+    desc: "人類文明最古老的見證。金字塔、木乃伊與尼羅河，五千年歷史就在眼前展開。\nCradle of civilization — pyramids, pharaohs, and the mighty Nile River.",
+    attractions: [
+      { icon: "🗿", name: "吉薩金字塔群 Giza Pyramids", detail: "古代七大奇蹟唯一倖存，騎駱駝 + 獅身人面像必拍" },
+      { icon: "🏺", name: "埃及博物館 + GEM", detail: "圖坦卡門黃金面具等 12 萬件文物" },
+      { icon: "🕌", name: "伊斯蘭舊城 Khan el-Khalili", detail: "14 世紀迷宮市集，香料、銀器必逛" },
+      { icon: "🚢", name: "尼羅河遊船 Nile Cruise", detail: "盧克索到亞斯文 3–4 日，神廟遺址沿岸" }
+    ],
+    transport: [
+      { icon: "✈️", info: "開羅機場（CAI）→ 市區計程車約 30–45 分鐘" },
+      { icon: "🚇", info: "開羅地鐵 3 條線，EGP 10/程" },
+      { icon: "🚕", info: "Uber / Careem 最安全，避免路邊計程車糾紛" },
+      { icon: "🐫", info: "金字塔區騎駱駝是特色體驗，務必先談好價格" }
+    ],
+    best: "❄️ 最佳時節：10–4月涼季（20–25°C）；夏季 40°C 不建議"
+  },
+  {
+    zh: "溫哥華", en: "Vancouver, Canada", flag: "🇨🇦", coords: [-123.12, 49.28],
+    desc: "山海之城，全球最宜居城市之一。壯闊雪山、海灣與世界最大都市公園就在眼前。\nMountains meet ocean — outdoor paradise, diverse cuisine, and film city.",
+    attractions: [
+      { icon: "🌲", name: "史丹利公園 Stanley Park", detail: "405 公頃海濱公園，單車環園最推薦" },
+      { icon: "🌉", name: "卡皮拉諾吊橋 Capilano Bridge", detail: "70m 高、137m 長的懸空吊橋，超刺激" },
+      { icon: "⛷️", name: "惠斯勒 Whistler Ski Resort", detail: "北美最佳滑雪場，距溫哥華 2 小時" },
+      { icon: "🍣", name: "格蘭維爾島 Granville Island", detail: "室內公共市場，新鮮海鮮、街頭藝人" }
+    ],
+    transport: [
+      { icon: "✈️", info: "溫哥華機場（YVR）→ 市區 SkyTrain Canada Line 約 26 分鐘" },
+      { icon: "🚇", info: "TransLink 含 SkyTrain + 公車 + SeaBus，Compass 卡通用" },
+      { icon: "⛴️", info: "SeaBus 渡輪橫越布勒內灣到北溫哥華，16 分鐘" },
+      { icon: "🚗", info: "郊區景點（惠斯勒）建議租車或跟團" }
+    ],
+    best: "🍁 最佳時節：6–9月夏季；冬季滑雪 12–3月"
+  },
+  {
+    zh: "布宜諾斯艾利斯", en: "Buenos Aires, Argentina", flag: "🇦🇷", coords: [-58.38, -34.61],
+    desc: "南美的巴黎，探戈舞的故鄉。歐式建築、激情足球與世界最佳牛排的熱情之都。\nParis of South America — tango, steak, football passion, and art nouveau boulevards.",
+    attractions: [
+      { icon: "💃", name: "探戈表演 Tango Show", detail: "La Boca 彩色街區及 San Telmo 區現場探戈" },
+      { icon: "🥩", name: "阿根廷烤肉 Asado", detail: "世界最佳牛排，Parrilla 餐廳人均 $20–40" },
+      { icon: "⚽", name: "博卡青年球場 La Bombonera", detail: "阿根廷最瘋狂球迷主場，有導覽可入場" },
+      { icon: "🌹", name: "雷柯雷塔公墓 Recoleta Cemetery", detail: "艾薇塔長眠之地，精緻大理石陵墓如城市" }
+    ],
+    transport: [
+      { icon: "✈️", info: "埃塞薩機場（EZE）→ 市區 Manuel Tienda León 快車約 45 分鐘" },
+      { icon: "🚇", info: "地鐵（Subte）6 條線，SUBE 卡儲值" },
+      { icon: "🚌", info: "公車路線極密佈（143 條），SUBE 卡通用" },
+      { icon: "🚕", info: "Cabify / inDriver App 叫車，透明安全" }
+    ],
+    best: "🌸 最佳時節：9–12月南半球春季 / 3–5月秋季"
+  },
+  {
+    zh: "胡志明市", en: "Ho Chi Minh City, Vietnam", flag: "🇻🇳", coords: [106.66, 10.82],
+    desc: "越南最活力的城市，摩托車海洋、法式殖民建築與戰爭歷史的驚奇共存之地。\nSaigon reborn — motorbike chaos, French architecture, and pho at every corner.",
+    attractions: [
+      { icon: "🏛️", name: "統一宮 Reunification Palace", detail: "1975 年越戰終結地，保留原始裝潢" },
+      { icon: "⛪", name: "粉紅教堂 Tan Dinh Church", detail: "1870 年法式粉紅色教堂，超出片" },
+      { icon: "🕳️", name: "古芝地道 Cu Chi Tunnels", detail: "越戰時期地下隧道網，距市區 70km" },
+      { icon: "🍜", name: "Ben Thanh 夜市", detail: "越南河粉、春捲、法國麵包，$1–3 超值" }
+    ],
+    transport: [
+      { icon: "✈️", info: "新山一機場（SGN）→ 市區計程車約 20–30 分鐘" },
+      { icon: "🛵", info: "Grab 摩托計程車最快最便宜，VND 15,000 起" },
+      { icon: "🚕", info: "Grab 汽車叫車，比路邊計程車安全透明" },
+      { icon: "🚌", info: "公車路線密佈，VND 7,000/程，新手較難" }
+    ],
+    best: "☀️ 最佳時節：12–4月乾季；5–11月雨季午後常有大雨"
+  },
+  {
+    zh: "里斯本", en: "Lisbon, Portugal", flag: "🇵🇹", coords: [-9.14, 38.72],
+    desc: "七丘之城，歐洲最古老首都之一。復古電車、法朵音樂與大航海時代的光榮遺產。\nCity of Seven Hills — vintage trams, Fado melodies, and Age of Discovery glory.",
+    attractions: [
+      { icon: "🚋", name: "28 號電車 Tram 28", detail: "穿越老城 Alfama 歷史街區，最美交通體驗" },
+      { icon: "🏯", name: "聖喬治城堡 Castelo de São Jorge", detail: "摩爾人古堡，俯瞰全城與特茹河，日落最美" },
+      { icon: "🎶", name: "法朵音樂 Fado Live", detail: "葡萄牙靈魂音樂，Alfama 小餐廳現場演唱" },
+      { icon: "🌉", name: "貝倫塔 + 傑羅尼莫斯修道院", detail: "大航海遺產，UNESCO 世界遺產，蛋塔就在附近" }
+    ],
+    transport: [
+      { icon: "✈️", info: "里斯本機場（LIS）→ 市區地鐵紅線約 20 分鐘，€1.61" },
+      { icon: "🚇", info: "地鐵 4 條線 + 電車 + 升降機，Viva Viagem 卡通用" },
+      { icon: "🚋", info: "復古電車（Tram）28 號最具代表（小心扒手）" },
+      { icon: "🚲", info: "Gira 共享單車 + e-Scooter，適合平坦區域" }
+    ],
+    best: "🌞 最佳時節：3–5月春季 / 9–10月秋季"
+  },
+  {
+    zh: "倫敦", en: "London, United Kingdom", flag: "🇬🇧", coords: [-0.13, 51.51],
+    desc: "千年帝都，歷史與現代交織。皇家儀式、博物館、紅色雙層巴士與下午茶文化。\nRoyal capital — palaces, world-class museums, and timeless British charm.",
+    attractions: [
+      { icon: "🏰", name: "倫敦塔 Tower of London", detail: "近千年城堡，皇家珠寶與烏鴉守護傳說" },
+      { icon: "🎡", name: "倫敦眼 London Eye", detail: "135m 觀景摩天輪，俯瞰泰晤士河兩岸" },
+      { icon: "🖼️", name: "大英博物館 British Museum", detail: "免費入場，羅塞塔石碑、木乃伊館藏豐富" },
+      { icon: "🚌", name: "西敏寺 + 國會大廈", detail: "大笨鐘、皇家加冕地，必拍經典英倫景" }
+    ],
+    transport: [
+      { icon: "✈️", info: "希斯洛機場（LHR）→ 市區 Heathrow Express 15 分鐘" },
+      { icon: "🚇", info: "Tube 地鐵 11 條線（世界最古老），Oyster Card 感應" },
+      { icon: "🚌", info: "紅色雙層巴士，上層前排是觀光最佳座位" },
+      { icon: "🚂", info: "Eurostar 從 St. Pancras 直達巴黎（2.5h）/布魯塞爾" }
+    ],
+    best: "☀️ 最佳時節：5–9月春夏；12月聖誕燈飾超夢幻"
+  },
+  {
+    zh: "馬德里", en: "Madrid, Spain", flag: "🇪🇸", coords: [-3.70, 40.42],
+    desc: "西班牙熱情首都，皇家氣派與深夜美食酒吧文化的完美結合。\nSpain's beating heart — royal grandeur, masterpiece museums, and tapas till dawn.",
+    attractions: [
+      { icon: "🖼️", name: "普拉多博物館 Museo del Prado", detail: "西班牙國寶，哥雅、委拉斯奎茲、艾爾葛雷柯" },
+      { icon: "👑", name: "皇宮 Palacio Real", detail: "歐洲最大皇宮之一，3,418 個房間" },
+      { icon: "🌳", name: "麗池公園 Parque del Retiro", detail: "市中心綠肺，水晶宮與划船湖" },
+      { icon: "🍷", name: "聖米格爾市場 Mercado San Miguel", detail: "百年鐵棚市場，Tapas + 雪利酒必嚐" }
+    ],
+    transport: [
+      { icon: "✈️", info: "巴拉哈斯機場（MAD）→ 市區地鐵 8 號線約 30 分鐘" },
+      { icon: "🚇", info: "地鐵 12 條線，Multi 卡感應，€1.50–2 起" },
+      { icon: "🚄", info: "AVE 高鐵連接巴塞、塞維利亞、瓦倫西亞" },
+      { icon: "🚌", info: "EMT 公車覆蓋全市，夜間公車很完善" }
+    ],
+    best: "🌷 最佳時節：4–6月 / 9–11月；7–8月酷熱避免"
+  },
+  {
+    zh: "柏林", en: "Berlin, Germany", flag: "🇩🇪", coords: [13.40, 52.52],
+    desc: "二戰與冷戰歷史的活見證。前衛藝術、夜店文化與工業風咖啡館的酷感首都。\nReunified capital — history, edgy art, techno clubs, and currywurst.",
+    attractions: [
+      { icon: "🧱", name: "柏林圍牆紀念館 East Side Gallery", detail: "1.3km 殘存圍牆，101 幅藝術家壁畫" },
+      { icon: "🏛️", name: "勃蘭登堡門 Brandenburger Tor", detail: "德國統一象徵，旁邊就是國會大廈" },
+      { icon: "🏝️", name: "博物館島 Museumsinsel", detail: "UNESCO 世遺，5 大博物館聚集" },
+      { icon: "🏰", name: "查理檢查哨 Checkpoint Charlie", detail: "前美蘇邊境哨所，冷戰必訪歷史點" }
+    ],
+    transport: [
+      { icon: "✈️", info: "布蘭登堡機場（BER）→ 市區 S-Bahn S9 約 30 分鐘" },
+      { icon: "🚇", info: "U-Bahn + S-Bahn 覆蓋廣，AB 區單程 €3.50" },
+      { icon: "🚲", info: "腳踏車道完善，Nextbike 共享單車普及" },
+      { icon: "🚊", info: "電車主要在東柏林區，M10 線連接景點" }
+    ],
+    best: "🌳 最佳時節：5–9月夏季戶外活動多；12月聖誕市集"
+  },
+  {
+    zh: "瑞士因特拉肯", en: "Interlaken, Switzerland", flag: "🇨🇭", coords: [7.86, 46.69],
+    desc: "夾在兩湖之間的阿爾卑斯山口。少女峰、艾格峰冰雪奇景與極限運動天堂。\nAlpine playground — Jungfrau, two turquoise lakes, and adrenaline adventures.",
+    attractions: [
+      { icon: "🏔️", name: "少女峰 Jungfraujoch", detail: "歐洲最高火車站 3,454m，雪山觀景台" },
+      { icon: "🚠", name: "雪朗峰 Schilthorn", detail: "007 電影場景，旋轉餐廳俯瞰群峰" },
+      { icon: "🪂", name: "滑翔翼 Paragliding", detail: "從山頂飛越湖面，CHF 180 起，超震撼" },
+      { icon: "🚂", name: "黃金景觀列車 GoldenPass", detail: "因特拉肯 → 琉森，全景車廂沿湖風景" }
+    ],
+    transport: [
+      { icon: "✈️", info: "蘇黎世機場（ZRH）→ 因特拉肯火車約 2 小時" },
+      { icon: "🚂", info: "Swiss Travel Pass 含全國火車/船/纜車折扣" },
+      { icon: "⛴️", info: "圖恩湖、布里恩茨湖遊船含於通票內" },
+      { icon: "🚌", info: "PostBus 黃色郵政巴士到山區小鎮" }
+    ],
+    best: "❄️ 滑雪：12–3月；健行：6–9月；春秋人少價低"
+  },
+  {
+    zh: "斯德哥爾摩", en: "Stockholm, Sweden", flag: "🇸🇪", coords: [18.07, 59.33],
+    desc: "北方威尼斯，14 座島嶼組成的水上首都。北歐設計、ABBA 與諾貝爾的故鄉。\nVenice of the North — 14 islands, Scandinavian design, and Nobel Prize history.",
+    attractions: [
+      { icon: "🏰", name: "瓦薩沉船博物館 Vasa Museum", detail: "世界唯一保存完整 17 世紀戰艦" },
+      { icon: "🏛️", name: "老城 Gamla Stan", detail: "13 世紀石板街，皇宮、諾貝爾博物館" },
+      { icon: "🎵", name: "ABBA 博物館", detail: "互動式體驗，可錄製自己的 ABBA MV" },
+      { icon: "⛴️", name: "群島 Archipelago", detail: "30,000 座島嶼，Vaxholm 一日遊最推薦" }
+    ],
+    transport: [
+      { icon: "✈️", info: "阿蘭達機場（ARN）→ 市區 Arlanda Express 20 分鐘" },
+      { icon: "🚇", info: "Tunnelbana 地鐵 3 線，每站都是藝術品「世界最長畫廊」" },
+      { icon: "⛴️", info: "渡輪含於 SL 通票內，往返各島嶼" },
+      { icon: "🚲", info: "夏季腳踏車道遍佈，City Bikes 共享" }
+    ],
+    best: "☀️ 最佳時節：6–8月午夜陽光；12月聖誕氣氛"
+  },
+  {
+    zh: "赫爾辛基", en: "Helsinki, Finland", flag: "🇫🇮", coords: [24.94, 60.17],
+    desc: "波羅的海女兒，三溫暖文化與設計之都。簡約建築與群島自然完美並存。\nDaughter of the Baltic — sauna culture, design district, and pristine archipelago.",
+    attractions: [
+      { icon: "⛪", name: "赫爾辛基大教堂", detail: "新古典主義白色教堂，參議院廣場地標" },
+      { icon: "♨️", name: "Löyly 海邊三溫暖", detail: "現代設計三溫暖，烤完跳波羅的海" },
+      { icon: "🏰", name: "芬蘭城堡 Suomenlinna", detail: "渡輪 15 分鐘，UNESCO 海上要塞" },
+      { icon: "🎨", name: "設計區 Design District", detail: "200+ 設計店、畫廊、設計博物館" }
+    ],
+    transport: [
+      { icon: "✈️", info: "赫爾辛基機場（HEL）→ 市區火車 I/P 線約 30 分鐘" },
+      { icon: "🚊", info: "電車（Raitiovaunu）覆蓋市中心，HSL 卡感應" },
+      { icon: "⛴️", info: "渡輪到塔林（愛沙尼亞）2 小時，超熱門一日遊" },
+      { icon: "🚂", info: "VR 鐵路網覆蓋全國，Allegro 線曾通聖彼得堡" }
+    ],
+    best: "❄️ 極光：11–3月；夏日不夜城：6–7月"
+  },
+  {
+    zh: "莫斯科", en: "Moscow, Russia", flag: "🇷🇺", coords: [37.62, 55.75],
+    desc: "克里姆林宮、紅場、洋蔥頭教堂的傳奇之都。世界最深最美地鐵就在腳下。\nKremlin's city — Red Square, onion-domed cathedrals, and palatial metro.",
+    attractions: [
+      { icon: "⛪", name: "聖瓦西里大教堂", detail: "紅場標誌，9 個彩色洋蔥頂尖塔" },
+      { icon: "🏰", name: "克里姆林宮 Kremlin", detail: "俄國權力中心，鑽石庫珍寶必看" },
+      { icon: "🎭", name: "波修瓦劇院 Bolshoi Theatre", detail: "世界頂級芭蕾舞劇院，需提前訂票" },
+      { icon: "🚇", name: "莫斯科地鐵宮殿", detail: "Mayakovskaya 站等多站如地下宮殿" }
+    ],
+    transport: [
+      { icon: "✈️", info: "謝列梅捷沃機場（SVO）→ Aeroexpress 35 分鐘" },
+      { icon: "🚇", info: "Metro 14 線，世界最深 84m，Troika 卡感應" },
+      { icon: "🚂", info: "西伯利亞鐵路起點，海參崴 7 天 6 夜傳奇路線" },
+      { icon: "🚕", info: "Yandex Taxi App 普及，比路邊招車安全" }
+    ],
+    best: "❄️ 最佳時節：5–9月；冬季 -10°C 體驗童話雪景"
+  },
+  {
+    zh: "撒馬爾罕", en: "Samarkand, Uzbekistan", flag: "🇺🇿", coords: [66.96, 39.65],
+    desc: "絲路明珠，藍色穹頂的中亞瑰寶。帖木兒帝國首都，伊斯蘭建築巔峰之作。\nSilk Road jewel — turquoise domes, Timurid architecture, and ancient bazaars.",
+    attractions: [
+      { icon: "🕌", name: "雷吉斯坦廣場 Registan", detail: "三座藍色伊斯蘭學校，世上最美廣場之一" },
+      { icon: "⛪", name: "帖木兒陵墓 Gur-e-Amir", detail: "藍色穹頂，影響泰姬瑪哈陵設計" },
+      { icon: "🛍️", name: "Siab 巴扎", detail: "千年絲路市集，乾果、香料、陶器" },
+      { icon: "🏛️", name: "比比哈努清真寺", detail: "中亞最大清真寺，14世紀帖木兒興建" }
+    ],
+    transport: [
+      { icon: "✈️", info: "撒馬爾罕機場（SKD）→ 市區計程車約 15 分鐘" },
+      { icon: "🚄", info: "Afrosiyob 高鐵 → 塔什干 2 小時，UZS 95,000" },
+      { icon: "🚖", info: "Yandex Taxi 普及，比議價計程車透明" },
+      { icon: "🚌", info: "市區公車 UZS 1,400/程，新手較難" }
+    ],
+    best: "🌸 最佳時節：4–5月 / 9–10月；夏季 40°C 避開"
+  },
+  {
+    zh: "拉薩", en: "Lhasa, Tibet", flag: "🇨🇳", coords: [91.10, 29.65],
+    desc: "雪域聖城，藏傳佛教中心。布達拉宮金頂、神秘喇嘛文化與壯闊高原風光。\nRoof of the World — Potala Palace, Tibetan Buddhism, and Himalayan vistas.",
+    attractions: [
+      { icon: "🏯", name: "布達拉宮 Potala Palace", detail: "海拔 3,700m 紅白宮殿，達賴喇嘛冬宮" },
+      { icon: "⛪", name: "大昭寺 Jokhang Temple", detail: "藏傳佛教最神聖寺廟，磕長頭信徒虔誠" },
+      { icon: "🏔️", name: "納木措 Namtso Lake", detail: "海拔 4,718m 聖湖，距拉薩 4 小時車程" },
+      { icon: "🛍️", name: "八廓街 Barkhor Street", detail: "圍繞大昭寺的轉經道與傳統市集" }
+    ],
+    transport: [
+      { icon: "✈️", info: "貢嘎機場（LXA）→ 市區約 1 小時，需邊防證" },
+      { icon: "🚂", info: "青藏鐵路 北京/西寧 → 拉薩，世界最高鐵路" },
+      { icon: "⚠️", info: "外國旅客必須跟團 + Tibet Travel Permit" },
+      { icon: "💊", info: "高原反應預防：紅景天、抵達後勿洗澡" }
+    ],
+    best: "☀️ 最佳時節：4–6月 / 9–10月；7–8月雨季雲霧多"
+  },
+  {
+    zh: "斯里巴加灣", en: "Bandar Seri Begawan, Brunei", flag: "🇧🇳", coords: [114.94, 4.89],
+    desc: "汶萊蘇丹國低調奢華首都。金頂清真寺、世界最大水上村落與熱帶雨林。\nGolden mosques, riverine kampong stilt villages, and pristine rainforest.",
+    attractions: [
+      { icon: "🕌", name: "傑米清真寺 Jame'Asr Hassanil Bolkiah", detail: "29 個金穹頂，全球最大清真寺之一" },
+      { icon: "🏘️", name: "Kampong Ayer 水上村", detail: "千年水上聚落，3 萬人口居住，需搭水上計程車" },
+      { icon: "🌳", name: "烏魯淡布隆國家公園", detail: "原始雨林，需從 Bangar 搭船進入" },
+      { icon: "🛍️", name: "Tamu Kianggeh 河岸市場", detail: "在地人早市，水果、傳統 kuih 點心" }
+    ],
+    transport: [
+      { icon: "✈️", info: "汶萊機場（BWN）→ 市區計程車約 15 分鐘，BND 25" },
+      { icon: "⛵", info: "水上計程車（Penambang）BND 1，環河遊覽" },
+      { icon: "🚌", info: "Eastern Coach 公車網少；建議租車或叫車" },
+      { icon: "ℹ️", info: "汶萊禁酒，不可帶酒入境，注意伊斯蘭服儀" }
+    ],
+    best: "☀️ 最佳時節：1–5月乾季；汶萊不分季節熱帶氣候"
+  },
+  {
+    zh: "馬爾地夫馬列", en: "Maldives Malé", flag: "🇲🇻", coords: [73.51, 4.18],
+    desc: "印度洋珍珠，1,200 座珊瑚島組成的天堂。水上屋、夢幻海底世界一生必去。\nIndian Ocean paradise — overwater villas, vibrant reefs, and crystal-clear lagoons.",
+    attractions: [
+      { icon: "🏝️", name: "Maafushi 平民島", detail: "免水上屋預算的選擇，浮潛、海豚、SUP" },
+      { icon: "🐠", name: "鯨鯊潛水 Whale Shark Dive", detail: "南阿里環礁全年可見，浮潛即可" },
+      { icon: "🌊", name: "螢光海灘 Vaadhoo Island", detail: "夜間生物螢光奇景，星辰落入大海" },
+      { icon: "🛥️", name: "水上飛機跳島", detail: "Trans Maldivian Airways 連接遠島度假村" }
+    ],
+    transport: [
+      { icon: "✈️", info: "維拉納國際機場（MLE）→ 馬列市渡輪 10 分鐘" },
+      { icon: "⛵", info: "Speedboat 快艇 / Dhoni 傳統船到鄰島" },
+      { icon: "🛩️", info: "水上飛機到 100km 外度假村，景色震撼" },
+      { icon: "ℹ️", info: "馬列為穆斯林島，當地島嶼著 modest 服裝" }
+    ],
+    best: "☀️ 最佳時節：12–4月乾季；5–11月雨季價格大降"
+  },
+  {
+    zh: "尼泊爾加德滿都", en: "Kathmandu, Nepal", flag: "🇳🇵", coords: [85.32, 27.71],
+    desc: "喜馬拉雅腳下的神祕之都。古老印度教與佛教廟宇林立，登山客的世界門戶。\nGateway to the Himalayas — sacred temples, prayer flags, and trek-starting hub.",
+    attractions: [
+      { icon: "⛩️", name: "杜兒巴廣場 Durbar Square", detail: "舊王宮 + 古寺群，2015 大地震後修復" },
+      { icon: "🛕", name: "猴廟 Swayambhunath", detail: "山頂佛塔，數百隻獼猴守護古蹟" },
+      { icon: "🪷", name: "博達哈大佛塔 Boudhanath", detail: "尼泊爾最大佛塔，藏傳佛教中心" },
+      { icon: "🏔️", name: "EBC 健行 Everest Base Camp", detail: "盧卡拉飛機 + 12–14 天健行至 5,364m" }
+    ],
+    transport: [
+      { icon: "✈️", info: "特里布萬機場（KTM）→ 市區計程車約 30 分鐘" },
+      { icon: "🛺", info: "三輪車（Tempo）+ 計程車為主，需議價" },
+      { icon: "🚌", info: "本地巴士便宜但擁擠；遊客建議跟團或包車" },
+      { icon: "⚠️", info: "ATM 取現有限制，建議攜帶美金兌換" }
+    ],
+    best: "🏔️ 最佳時節：3–5月 / 9–11月，登山視野最佳"
+  },
+  {
+    zh: "斯里蘭卡可倫坡", en: "Colombo, Sri Lanka", flag: "🇱🇰", coords: [79.86, 6.93],
+    desc: "印度洋之珠的活力之心。殖民建築、佛教寺廟、錫蘭紅茶與熱帶海岸。\nIsland of serendipity — colonial heritage, Buddhist temples, Ceylon tea.",
+    attractions: [
+      { icon: "🛕", name: "Gangaramaya 寺", detail: "可倫坡最具代表佛寺，融合多元亞洲建築" },
+      { icon: "🏖️", name: "加勒堡 Galle Fort", detail: "南部 1.5 小時車程，UNESCO 葡式殖民古城" },
+      { icon: "🚂", name: "高地茶園火車", detail: "Kandy → Ella 海拔 1,800m 高山茶園線" },
+      { icon: "🏛️", name: "獨立廣場 Independence Square", detail: "夜跑健身好地點，殖民式紀念建築" }
+    ],
+    transport: [
+      { icon: "✈️", info: "班達拉奈克機場（CMB）→ 市區計程車約 1 小時" },
+      { icon: "🚂", info: "鐵路全國覆蓋，海濱火車線（Galle）超經典" },
+      { icon: "🛺", info: "Tuk-tuk PickMe App 叫車最透明" },
+      { icon: "🚌", info: "私營巴士便宜（LKR 50–200）但擁擠" }
+    ],
+    best: "☀️ 最佳時節：12–3月西南海岸；5–9月東北海岸"
+  },
+  {
+    zh: "肯亞奈洛比", en: "Nairobi, Kenya", flag: "🇰🇪", coords: [36.82, -1.29],
+    desc: "東非冒險之都，世界唯一首都內就有國家公園的城市。野生動物大遷徙起點。\nGateway to safari — wildlife, Maasai culture, and the Great Migration.",
+    attractions: [
+      { icon: "🦁", name: "馬賽馬拉 Maasai Mara", detail: "車程 5h，7–10 月百萬牛羚大遷徙" },
+      { icon: "🐘", name: "Sheldrick 大象孤兒院", detail: "每日 11–12 點開放餵食小象" },
+      { icon: "🦒", name: "長頸鹿中心 Giraffe Centre", detail: "與瀕危 Rothschild 長頸鹿親密互動" },
+      { icon: "🌳", name: "奈洛比國家公園", detail: "城市背景下看獅子犀牛，全球唯一" }
+    ],
+    transport: [
+      { icon: "✈️", info: "肯雅塔機場（NBO）→ 市區計程車約 45 分鐘" },
+      { icon: "🚐", info: "Matatu 共乘小巴最便宜，但不適合遊客" },
+      { icon: "🚖", info: "Uber / Bolt App 在奈洛比普及" },
+      { icon: "✈️", info: "Wilson 機場飛到 Maasai Mara 約 45 分鐘小飛機" }
+    ],
+    best: "🦓 最佳時節：7–10月乾季 + 大遷徙；1–2月誕生季"
+  },
+  {
+    zh: "尚吉巴", en: "Zanzibar, Tanzania", flag: "🇹🇿", coords: [39.20, -6.16],
+    desc: "東非香料之島，斯瓦希里文化的心臟。白沙海灘與千年阿拉伯石頭城。\nSpice Islands — turquoise waters, Stone Town heritage, and Swahili culture.",
+    attractions: [
+      { icon: "🏛️", name: "石頭城 Stone Town", detail: "UNESCO 阿拉伯/印度/非洲混合古城" },
+      { icon: "🏖️", name: "南古威 Nungwi 海灘", detail: "島北最美海灘，白沙翡翠水" },
+      { icon: "🌶️", name: "香料之旅 Spice Tour", detail: "丁香、肉桂、肉豆蔻產地，半日遊" },
+      { icon: "🐢", name: "監獄島 Prison Island", detail: "渡船 30 分鐘，亞達伯拉象龜棲地" }
+    ],
+    transport: [
+      { icon: "✈️", info: "尚吉巴機場（ZNZ）→ 石頭城約 15 分鐘" },
+      { icon: "⛴️", info: "從三蘭港 Dar es Salaam 渡輪約 2 小時" },
+      { icon: "🚐", info: "Dala-dala 共乘小巴連接島內，超便宜" },
+      { icon: "🛺", info: "Tuk-tuk 短程便利；包車一天約 USD 50" }
+    ],
+    best: "☀️ 最佳時節：6–10月乾季；長雨 3–5月避開"
+  },
+  {
+    zh: "夏威夷檀香山", en: "Honolulu, Hawaii", flag: "🇺🇸", coords: [-157.86, 21.31],
+    desc: "太平洋天堂，衝浪文化發源地。火山、彩虹、阿羅哈精神與草裙舞的伊甸園。\nPacific paradise — surf legends, Pearl Harbor history, and aloha spirit.",
+    attractions: [
+      { icon: "🏖️", name: "威基基海灘 Waikiki Beach", detail: "全球最知名衝浪海灘，學衝浪首選地" },
+      { icon: "🌋", name: "鑽石頭山 Diamond Head", detail: "火山口健行 1.3km，俯瞰海岸線" },
+      { icon: "⚓", name: "珍珠港 Pearl Harbor", detail: "Arizona 紀念館 + 戰艦博物館，免費參觀" },
+      { icon: "🌈", name: "哈納路瑪灣 Hanauma Bay", detail: "彎月珊瑚礁，浮潛天堂，需預約" }
+    ],
+    transport: [
+      { icon: "✈️", info: "丹尼爾·井上機場（HNL）→ 威基基計程車約 25 分鐘" },
+      { icon: "🚌", info: "TheBus 公車一日券 $7.50，覆蓋全島" },
+      { icon: "🚗", info: "租車自駕最自由，東岸 H1 公路風景絕美" },
+      { icon: "🚆", info: "Skyline 新輕軌（Honolulu Rail Transit）拓建中" }
+    ],
+    best: "🌺 最佳時節：4–6月 / 9–11月；衝浪季 12–2月北岸大浪"
+  },
+  {
+    zh: "紐西蘭皇后鎮", en: "Queenstown, New Zealand", flag: "🇳🇿", coords: [168.66, -45.03],
+    desc: "南半球極限運動之都。瓦卡蒂普湖畔的雪山仙境，魔戒中土的真實場景。\nAdventure capital — bungee birthplace, alpine fjords, and Lord of the Rings scenery.",
+    attractions: [
+      { icon: "🪂", name: "高空彈跳 Kawarau Bungy", detail: "世界第一座商業高空彈跳，43m 經典體驗" },
+      { icon: "⛷️", name: "皇冠峰滑雪 The Remarkables", detail: "6–10 月雪季，雙人纜車到山頂" },
+      { icon: "🚤", name: "米爾福德峽灣 Milford Sound", detail: "車程 4h，UNESCO 峽灣國家公園遊船" },
+      { icon: "🍷", name: "中奧塔哥酒莊", detail: "黑皮諾葡萄酒產區，Gibbston Valley 試酒" }
+    ],
+    transport: [
+      { icon: "✈️", info: "皇后鎮機場（ZQN）→ 市區巴士 20 分鐘" },
+      { icon: "🚗", info: "租車自駕為主，Milford / Wanaka 一日遊" },
+      { icon: "🚠", info: "天空纜車 Skyline Gondola 俯瞰湖區全景" },
+      { icon: "🚤", info: "TSS Earnslaw 百年蒸汽船遊湖" }
+    ],
+    best: "☀️ 最佳時節：12–2月夏季健行；6–8月滑雪"
+  },
+  {
+    zh: "大溪地", en: "Tahiti, French Polynesia", flag: "🇵🇫", coords: [-149.43, -17.65],
+    desc: "南太平洋的天堂之島，畫家高更靈感繆思。藍綠潟湖、火山高峰與玻里尼西亞文化。\nSouth Pacific dreamscape — turquoise lagoons, Polynesian culture, and Gauguin's muse.",
+    attractions: [
+      { icon: "🏝️", name: "波拉波拉島 Bora Bora", detail: "心形環礁，水上屋夢幻地，飛機 50 分鐘" },
+      { icon: "🌋", name: "大溪地島內陸瀑布", detail: "Faarumai 三層瀑布、Papenoo 山谷探險" },
+      { icon: "🐠", name: "莫雷阿島浮潛", detail: "渡輪 30 分鐘，鯊魚與魟魚共游" },
+      { icon: "🎨", name: "高更博物館", detail: "畫家在大溪地的故事與作品集" }
+    ],
+    transport: [
+      { icon: "✈️", info: "法阿機場（PPT）→ 巴比提市區計程車約 10 分鐘" },
+      { icon: "✈️", info: "Air Tahiti 內陸航班連接波拉波拉、莫雷阿等島" },
+      { icon: "⛴️", info: "Aremiti 渡輪 大溪地 ↔ 莫雷阿 30–45 分鐘" },
+      { icon: "🚗", info: "島上租車自駕最自由，環島公路 110km" }
+    ],
+    best: "☀️ 最佳時節：5–10月乾季；11–4月雨季價低"
+  },
+  {
+    zh: "古巴哈瓦那", en: "Havana, Cuba", flag: "🇨🇺", coords: [-82.36, 23.13],
+    desc: "時光凝結的加勒比之珠。彩色殖民老城、雪茄、蘭姆酒與 1950s 老爺車街景。\nTime-capsule capital — colonial old town, vintage Chevrolets, salsa rhythm.",
+    attractions: [
+      { icon: "🏛️", name: "舊哈瓦那 Habana Vieja", detail: "UNESCO 殖民遺產，五座廣場巴洛克建築" },
+      { icon: "🚗", name: "1950s 老爺車城市遊", detail: "粉紅 Cadillac、Chevrolet 敞篷觀光，CUC 30/小時" },
+      { icon: "🚬", name: "Partagás 雪茄工廠", detail: "百年製作工藝參觀，挑選正宗哈瓦那雪茄" },
+      { icon: "🎶", name: "Buena Vista 樂團現場", detail: "傳統 son 音樂酒吧，必喝 Mojito" }
+    ],
+    transport: [
+      { icon: "✈️", info: "何塞馬蒂機場（HAV）→ 市區計程車約 25 分鐘" },
+      { icon: "🚗", info: "Coco-taxi 黃色雞蛋計程車是特色，先議價" },
+      { icon: "🚌", info: "Habana Bus Tour 雙層觀光巴士 CUC 5/日" },
+      { icon: "ℹ️", info: "美國護照需 Visa；不通用 Visa/Mastercard" }
+    ],
+    best: "☀️ 最佳時節：11–4月乾季；6–10月颶風季"
+  },
+  {
+    zh: "約旦佩特拉", en: "Petra, Jordan", flag: "🇯🇴", coords: [35.44, 30.32],
+    desc: "玫瑰紅城市，納巴泰人在岩壁中刻出的世界七大奇蹟。印第安納瓊斯電影經典場景。\nRose-red lost city — Nabataean rock-cut wonder, one of the New Seven Wonders.",
+    attractions: [
+      { icon: "🏛️", name: "卡茲尼神殿 Al-Khazneh", detail: "穿越蛇道後豁然開朗的 40m 玫瑰紅神殿" },
+      { icon: "⛰️", name: "修道院 Ad Deir", detail: "需爬 800 階石梯，比卡茲尼還大，人少景美" },
+      { icon: "🌃", name: "佩特拉夜遊 Petra by Night", detail: "週一三四晚間 1,500 根蠟燭照亮蛇道，超夢幻" },
+      { icon: "🏜️", name: "瓦迪倫沙漠 Wadi Rum", detail: "車程 2h，月球地形，貝都因人營地住一晚" }
+    ],
+    transport: [
+      { icon: "✈️", info: "安曼機場（AMM）→ 佩特拉約 3 小時車程" },
+      { icon: "🚌", info: "JETT Bus 從安曼直達佩特拉，JOD 11/單程" },
+      { icon: "🚗", info: "租車自駕最自由，國王公路風景絕美" },
+      { icon: "🐎", info: "入口到卡茲尼可選驢/馬車（含於門票），來回約 4km" }
+    ],
+    best: "🌸 最佳時節：3–5月 / 9–11月；夏季 35°C+ 避開"
+  }
+];
+
+// ═══════════════════════════════════════════════════
+// BACKGROUND DECORATION (cosmic starfield)
+// ═══════════════════════════════════════════════════
+const bgCanvas = document.getElementById('bgCanvas');
+const bgCtx = bgCanvas.getContext('2d');
+function resizeBg() {
+  const dpr = window.devicePixelRatio || 1;
+  bgCanvas.width = window.innerWidth * dpr;
+  bgCanvas.height = window.innerHeight * dpr;
+  bgCanvas.style.width = window.innerWidth + 'px';
+  bgCanvas.style.height = window.innerHeight + 'px';
+  bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+resizeBg();
+window.addEventListener('resize', resizeBg);
+
+// Star palette: white, blue-white, gold, soft pink (rare)
+const STAR_COLORS = [
+  [255,255,255], [255,255,255], [255,255,255], [255,255,255], // mostly white
+  [200,220,255], [180,210,255],                                 // blue-white
+  [255,240,200], [255,225,180],                                 // warm yellow
+  [255,200,220]                                                 // pink (rare)
+];
+function rndColor() { return STAR_COLORS[Math.floor(Math.random() * STAR_COLORS.length)]; }
+
+// Three layers of stars for depth
+const STARS = Array.from({ length: 220 }, () => ({
+  x: Math.random(), y: Math.random(),
+  r: Math.random() * 1.6 + 0.3,
+  a: Math.random() * 0.6 + 0.3,
+  s: (Math.random() * 0.012 + 0.003) * (Math.random() > 0.5 ? 1 : -1),
+  c: rndColor(),
+  twinkle: Math.random() > 0.7
+}));
+
+// Bright larger stars (fewer, more dramatic)
+const BIG_STARS = Array.from({ length: 12 }, () => ({
+  x: Math.random(), y: Math.random(),
+  r: Math.random() * 1.5 + 1.8,
+  a: Math.random() * 0.4 + 0.55,
+  s: (Math.random() * 0.008 + 0.002) * (Math.random() > 0.5 ? 1 : -1),
+  c: rndColor()
+}));
+
+// Distant nebula dust (very faint, large, slow drift)
+const DUST = Array.from({ length: 40 }, () => ({
+  x: Math.random(), y: Math.random(),
+  r: Math.random() * 60 + 30,
+  a: Math.random() * 0.06 + 0.02,
+  c: Math.random() > 0.5 ? [120, 80, 200] : [80, 120, 200]
+}));
+
+// Shooting stars (occasional)
+let shootingStars = [];
+function spawnShootingStar() {
+  const fromTop = Math.random() > 0.5;
+  shootingStars.push({
+    x: Math.random() * window.innerWidth,
+    y: fromTop ? -20 : Math.random() * window.innerHeight * 0.4,
+    vx: (Math.random() * 5 + 7) * (Math.random() > 0.5 ? 1 : -1),
+    vy: Math.random() * 4 + 6,
+    life: 1,
+    trail: [],
+    // Random color tint per shooting star
+    hue: Math.random() > 0.7 ? [180, 220, 255] : [255, 245, 215]
+  });
+}
+setInterval(() => { if (Math.random() > 0.25 && shootingStars.length < 4) spawnShootingStar(); }, 1400);
+
+(function animStars() {
+  const W = window.innerWidth, H = window.innerHeight;
+  bgCtx.clearRect(0, 0, W, H);
+
+  // Faint nebula dust
+  DUST.forEach(d => {
+    const g = bgCtx.createRadialGradient(d.x * W, d.y * H, 0, d.x * W, d.y * H, d.r);
+    g.addColorStop(0, `rgba(${d.c[0]},${d.c[1]},${d.c[2]},${d.a})`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    bgCtx.fillStyle = g;
+    bgCtx.fillRect(d.x * W - d.r, d.y * H - d.r, d.r * 2, d.r * 2);
+  });
+
+  // Small twinkling stars
+  STARS.forEach(s => {
+    if (s.twinkle) {
+      s.a += s.s;
+      if (s.a > 0.9 || s.a < 0.2) s.s *= -1;
+    }
+    bgCtx.beginPath();
+    bgCtx.arc(s.x * W, s.y * H, s.r, 0, Math.PI * 2);
+    bgCtx.fillStyle = `rgba(${s.c[0]},${s.c[1]},${s.c[2]},${s.a})`;
+    bgCtx.fill();
+  });
+
+  // Bigger stars with glow
+  BIG_STARS.forEach(s => {
+    s.a += s.s;
+    if (s.a > 0.95 || s.a < 0.45) s.s *= -1;
+    const cx = s.x * W, cy = s.y * H;
+    // glow halo
+    const g = bgCtx.createRadialGradient(cx, cy, 0, cx, cy, s.r * 4);
+    g.addColorStop(0, `rgba(${s.c[0]},${s.c[1]},${s.c[2]},${s.a * 0.7})`);
+    g.addColorStop(0.4, `rgba(${s.c[0]},${s.c[1]},${s.c[2]},${s.a * 0.2})`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    bgCtx.fillStyle = g;
+    bgCtx.fillRect(cx - s.r * 4, cy - s.r * 4, s.r * 8, s.r * 8);
+    // core
+    bgCtx.beginPath();
+    bgCtx.arc(cx, cy, s.r, 0, Math.PI * 2);
+    bgCtx.fillStyle = `rgba(${s.c[0]},${s.c[1]},${s.c[2]},${s.a})`;
+    bgCtx.fill();
+  });
+
+  // Shooting stars
+  shootingStars = shootingStars.filter(ss => {
+    ss.trail.push({ x: ss.x, y: ss.y, a: ss.life });
+    if (ss.trail.length > 28) ss.trail.shift();
+    ss.x += ss.vx;
+    ss.y += ss.vy;
+    ss.life -= 0.012;
+
+    // Outer glow trail (wide soft halo)
+    for (let i = 0; i < ss.trail.length - 1; i++) {
+      const t = ss.trail[i], n = ss.trail[i + 1];
+      const ratio = i / ss.trail.length;
+      const alpha = ratio * ss.life * 0.35;
+      bgCtx.strokeStyle = `rgba(${ss.hue[0]},${ss.hue[1]},${ss.hue[2]},${alpha})`;
+      bgCtx.lineWidth = 6 * ratio + 1;
+      bgCtx.lineCap = 'round';
+      bgCtx.beginPath();
+      bgCtx.moveTo(t.x, t.y);
+      bgCtx.lineTo(n.x, n.y);
+      bgCtx.stroke();
+    }
+    // Bright core trail
+    for (let i = 0; i < ss.trail.length - 1; i++) {
+      const t = ss.trail[i], n = ss.trail[i + 1];
+      const ratio = i / ss.trail.length;
+      const alpha = ratio * ss.life;
+      bgCtx.strokeStyle = `rgba(255,255,255,${alpha})`;
+      bgCtx.lineWidth = 2.2 * ratio + 0.4;
+      bgCtx.beginPath();
+      bgCtx.moveTo(t.x, t.y);
+      bgCtx.lineTo(n.x, n.y);
+      bgCtx.stroke();
+    }
+    // Head with bright glow halo
+    if (ss.life > 0) {
+      const headGlow = bgCtx.createRadialGradient(ss.x, ss.y, 0, ss.x, ss.y, 14);
+      headGlow.addColorStop(0, `rgba(255,255,255,${ss.life})`);
+      headGlow.addColorStop(0.3, `rgba(${ss.hue[0]},${ss.hue[1]},${ss.hue[2]},${ss.life * 0.7})`);
+      headGlow.addColorStop(1, `rgba(${ss.hue[0]},${ss.hue[1]},${ss.hue[2]},0)`);
+      bgCtx.fillStyle = headGlow;
+      bgCtx.fillRect(ss.x - 14, ss.y - 14, 28, 28);
+      // Solid bright core
+      bgCtx.beginPath();
+      bgCtx.arc(ss.x, ss.y, 3, 0, Math.PI * 2);
+      bgCtx.fillStyle = `rgba(255,255,255,${ss.life})`;
+      bgCtx.fill();
+    }
+    return ss.life > 0 && ss.x > -100 && ss.x < W + 100 && ss.y < H + 100;
+  });
+
+  requestAnimationFrame(animStars);
+})();
+
+// ═══════════════════════════════════════════════════
+// JACKPOT EFFECT — fireworks + flash + text
+// ═══════════════════════════════════════════════════
+const fxCanvas = document.getElementById('fxCanvas');
+const fxCtx = fxCanvas.getContext('2d');
+function resizeFx() {
+  const dpr = window.devicePixelRatio || 1;
+  fxCanvas.width = window.innerWidth * dpr;
+  fxCanvas.height = window.innerHeight * dpr;
+  fxCanvas.style.width = window.innerWidth + 'px';
+  fxCanvas.style.height = window.innerHeight + 'px';
+  fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+resizeFx();
+window.addEventListener('resize', resizeFx);
+
+let fxParticles = [];
+const FIREWORK_COLORS = [
+  [255, 215, 0],   // gold
+  [255, 107, 157], // pink
+  [255, 200, 100], // orange
+  [120, 220, 255], // cyan
+  [200, 150, 255], // purple
+  [255, 255, 200]  // pale yellow
+];
+
+function spawnFirework(cx, cy) {
+  const baseColor = FIREWORK_COLORS[Math.floor(Math.random() * FIREWORK_COLORS.length)];
+  const count = 36 + Math.floor(Math.random() * 14);
+  for (let i = 0; i < count; i++) {
+    const angle = (Math.PI * 2 * i) / count + Math.random() * 0.2;
+    const speed = 3 + Math.random() * 5;
+    fxParticles.push({
+      x: cx, y: cy,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 1,
+      decay: 0.012 + Math.random() * 0.012,
+      size: 2 + Math.random() * 2.5,
+      color: baseColor,
+      gravity: 0.08
+    });
+  }
+}
+
+// Sparkle burst (smaller, denser, near center for "win" feel)
+function spawnSparkles(cx, cy) {
+  for (let i = 0; i < 60; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 1 + Math.random() * 6;
+    fxParticles.push({
+      x: cx, y: cy,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 1,
+      life: 1,
+      decay: 0.018 + Math.random() * 0.015,
+      size: 1.2 + Math.random() * 2,
+      color: [255, 240, 200],
+      gravity: 0.05,
+      sparkle: true
+    });
+  }
+}
+
+(function animFx() {
+  const W = window.innerWidth, H = window.innerHeight;
+  fxCtx.clearRect(0, 0, W, H);
+  fxParticles = fxParticles.filter(p => {
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vy += p.gravity;
+    p.vx *= 0.99;
+    p.life -= p.decay;
+    if (p.life <= 0) return false;
+
+    // Glow halo
+    const glowR = p.size * 4;
+    const g = fxCtx.createRadialGradient(p.x, p.y, 0, p.x, p.y, glowR);
+    g.addColorStop(0, `rgba(${p.color[0]},${p.color[1]},${p.color[2]},${p.life * 0.8})`);
+    g.addColorStop(0.4, `rgba(${p.color[0]},${p.color[1]},${p.color[2]},${p.life * 0.3})`);
+    g.addColorStop(1, `rgba(${p.color[0]},${p.color[1]},${p.color[2]},0)`);
+    fxCtx.fillStyle = g;
+    fxCtx.fillRect(p.x - glowR, p.y - glowR, glowR * 2, glowR * 2);
+
+    // Core
+    fxCtx.beginPath();
+    fxCtx.arc(p.x, p.y, p.size * (p.sparkle ? (0.7 + Math.random() * 0.6) : 1), 0, Math.PI * 2);
+    fxCtx.fillStyle = `rgba(255,255,255,${p.life})`;
+    fxCtx.fill();
+    return true;
+  });
+  requestAnimationFrame(animFx);
+})();
+
+function triggerJackpot() {
+  // 1. Full-screen flash
+  const overlay = document.getElementById('flashOverlay');
+  overlay.classList.remove('active');
+  void overlay.offsetWidth; // force reflow to restart animation
+  overlay.classList.add('active');
+
+  // 2. Big "JACKPOT" text pop
+  const text = document.getElementById('jackpotText');
+  text.classList.remove('active');
+  void text.offsetWidth;
+  text.classList.add('active');
+
+  // 3. Globe shake + golden glow
+  const wrap = document.getElementById('globeWrap');
+  const canvas = document.getElementById('globeCanvas');
+  wrap.classList.remove('jackpot');
+  canvas.classList.remove('jackpot-glow');
+  void wrap.offsetWidth;
+  wrap.classList.add('jackpot');
+  canvas.classList.add('jackpot-glow');
+
+  // 4. Fireworks bursts at multiple points
+  const cx = window.innerWidth / 2;
+  const cy = window.innerHeight * 0.35;
+  spawnSparkles(cx, cy);
+  spawnFirework(cx, cy);
+  setTimeout(() => spawnFirework(cx - 120, cy + 60), 180);
+  setTimeout(() => spawnFirework(cx + 120, cy + 60), 320);
+  setTimeout(() => spawnFirework(cx - 60, cy - 80), 460);
+  setTimeout(() => spawnFirework(cx + 80, cy - 40), 600);
+  setTimeout(() => spawnSparkles(cx, cy + 40), 750);
+}
+
+// ═══════════════════════════════════════════════════
+// GLOBE
+// ═══════════════════════════════════════════════════
+const GC = document.getElementById('globeCanvas');
+const G = GC.getContext('2d');
+
+// Responsive canvas sizing with DPR support
+let W = 320, H = 320, R = 155;
+function resizeGlobe() {
+  const wrap = document.getElementById('globeWrap');
+  const cssSize = wrap.getBoundingClientRect().width;
+  const dpr = window.devicePixelRatio || 1;
+  GC.width = cssSize * dpr;
+  GC.height = cssSize * dpr;
+  GC.style.width = cssSize + 'px';
+  GC.style.height = cssSize + 'px';
+  G.setTransform(dpr, 0, 0, dpr, 0, 0);
+  W = cssSize; H = cssSize; R = cssSize / 2 - 5;
+  projection.scale(R).translate([W / 2, H / 2]);
+  drawGlobe();
+}
+
+const projection = d3.geoOrthographic()
+  .scale(R)
+  .translate([W / 2, H / 2])
+  .clipAngle(90)
+  .rotate([0, -20, 0]);
+
+const pathGen = d3.geoPath().projection(projection).context(G);
+const graticule = d3.geoGraticule()();
+
+let worldData = null;
+let activeIdx = -1;
+let idleRunning = true;
+let spinRunning = false;
+
+// Earthy terrain palette — sand, forest, savanna, moss (cohesive, NASA-like view)
+const COUNTRY_COLORS = [
+  '#7a8c5c', '#8a9c6a', '#6e8255', '#94a574',  // forest/moss greens
+  '#b8a06e', '#c4a878', '#a89460', '#9c8854',  // savanna/sand
+  '#8c7556', '#a08660', '#7a6648', '#94785a',  // earth browns
+  '#6f8862', '#7d9468', '#85986e', '#5e7a52',  // mountain greens
+  '#aa9468', '#b89c70', '#a08862', '#9a8460',  // dry plains
+  '#7c8e6a', '#8a9874', '#6a8058', '#88987a',  // grasslands
+  '#bfa67a', '#a89066', '#b09870', '#988460',  // tundra/dust
+  '#728660', '#82926e', '#65785a', '#7e8c6c'   // mixed terrain
+];
+function colorForCountry(idx) {
+  return COUNTRY_COLORS[idx % COUNTRY_COLORS.length];
+}
+
+// Load world atlas
+fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json')
+  .then(r => r.json())
+  .then(data => {
+    worldData = data;
+    document.getElementById('globeLoading').style.display = 'none';
+    resizeGlobe();
+    drawGlobe();
+    startIdle();
+  })
+  .catch(() => {
+    document.getElementById('globeLoading').textContent = '⚠️ 地圖載入失敗，請檢查網路連線';
+  });
+
+window.addEventListener('resize', () => {
+  if (worldData) resizeGlobe();
+});
+
+function drawGlobe() {
+  G.clearRect(0, 0, W, H);
+
+  // Deep ocean blue (cosmic/space view)
+  const oceanGrad = G.createRadialGradient(W * 0.4, H * 0.35, R * 0.1, W / 2, H / 2, R);
+  oceanGrad.addColorStop(0, '#1a4d8a');
+  oceanGrad.addColorStop(0.55, '#0e2f5e');
+  oceanGrad.addColorStop(1, '#061a3d');
+  G.beginPath();
+  pathGen({ type: 'Sphere' });
+  G.fillStyle = oceanGrad;
+  G.fill();
+
+  if (worldData) {
+    // Draw each country with its own color (paper political-map style)
+    const countries = topojson.feature(worldData, worldData.objects.countries).features;
+    countries.forEach((country, i) => {
+      G.beginPath();
+      pathGen(country);
+      G.fillStyle = colorForCountry(country.id ? Number(country.id) : i);
+      G.fill();
+    });
+
+    // Country borders (very subtle, earthy palette)
+    G.beginPath();
+    pathGen(topojson.mesh(worldData, worldData.objects.countries, (a, b) => a !== b));
+    G.strokeStyle = 'rgba(40,30,25,0.4)';
+    G.lineWidth = 0.4;
+    G.stroke();
+
+    // Coastlines slightly stronger
+    G.beginPath();
+    pathGen(topojson.mesh(worldData, worldData.objects.countries, (a, b) => a === b));
+    G.strokeStyle = 'rgba(180,210,240,0.55)';
+    G.lineWidth = 0.7;
+    G.stroke();
+  }
+
+  // Graticule (latitude/longitude lines, brighter on dark ocean)
+  G.beginPath();
+  pathGen(graticule);
+  G.strokeStyle = 'rgba(150,200,240,0.18)';
+  G.lineWidth = 0.4;
+  G.stroke();
+
+  // Globe outline (yellow rim, like the reference map)
+  G.beginPath();
+  pathGen({ type: 'Sphere' });
+  G.strokeStyle = '#f5c842';
+  G.lineWidth = 2;
+  G.stroke();
+
+  // Destination dots
+  DESTINATIONS.forEach((d, i) => {
+    if (!isVisible(d.coords)) return;
+    const [x, y] = projection(d.coords);
+    const isActive = i === activeIdx;
+
+    // White outline ring for visibility on colorful background
+    G.beginPath();
+    G.arc(x, y, isActive ? 8 : 5.5, 0, Math.PI * 2);
+    G.fillStyle = 'rgba(255,255,255,0.9)';
+    G.fill();
+
+    G.beginPath();
+    G.arc(x, y, isActive ? 6 : 4, 0, Math.PI * 2);
+    G.fillStyle = isActive ? '#e63946' : '#d62828';
+    G.shadowColor = isActive ? '#e63946' : 'rgba(214,40,40,0.6)';
+    G.shadowBlur = isActive ? 12 : 6;
+    G.fill();
+    G.shadowBlur = 0;
+
+    // Active pulse ring
+    if (isActive) {
+      const pulse = (Math.sin(Date.now() / 300) + 1) / 2;
+      G.beginPath();
+      G.arc(x, y, 8 + pulse * 7, 0, Math.PI * 2);
+      G.strokeStyle = `rgba(230,57,70,${0.6 - pulse * 0.45})`;
+      G.lineWidth = 2;
+      G.stroke();
+    }
+  });
+
+  // Soft shine overlay (subtle, like glass globe)
+  const shine = G.createRadialGradient(W * 0.36, H * 0.3, 5, W * 0.36, H * 0.3, R * 0.55);
+  shine.addColorStop(0, 'rgba(255,255,255,0.18)');
+  shine.addColorStop(1, 'rgba(255,255,255,0)');
+  G.beginPath();
+  pathGen({ type: 'Sphere' });
+  G.fillStyle = shine;
+  G.fill();
+}
+
+function isVisible([lon, lat]) {
+  const r = projection.rotate();
+  const lambda = (lon + r[0]) * Math.PI / 180;
+  const phi = lat * Math.PI / 180;
+  const rPhi = r[1] * Math.PI / 180;
+  return Math.sin(phi) * Math.sin(-rPhi) + Math.cos(phi) * Math.cos(-rPhi) * Math.cos(lambda) >= 0;
+}
+
+// ── Idle auto-rotation ──
+let idleRaf;
+function startIdle() {
+  if (!idleRunning) return;
+  function step() {
+    if (!idleRunning || spinRunning) return;
+    const r = projection.rotate();
+    projection.rotate([r[0] + 0.12, r[1], 0]);
+    drawGlobe();
+    idleRaf = requestAnimationFrame(step);
+  }
+  step();
+}
+function stopIdle() { idleRunning = false; cancelAnimationFrame(idleRaf); }
+function resumeIdle() { idleRunning = true; startIdle(); }
+
+// ── Rotate to destination ──
+function rotateTo(lon, lat, duration, onDone) {
+  stopIdle(); spinRunning = true;
+  const start = projection.rotate().slice();
+  const end = [-lon, -lat, 0];
+  const interp = d3.interpolate(start, end);
+  const t0 = Date.now();
+  function step() {
+    const t = Math.min(1, (Date.now() - t0) / duration);
+    projection.rotate(interp(d3.easeCubicInOut(t)));
+    drawGlobe();
+    if (t < 1) requestAnimationFrame(step);
+    else { spinRunning = false; if (onDone) onDone(); resumeIdle(); }
+  }
+  requestAnimationFrame(step);
+}
+
+// ── Spin animation (fast → slow → arrive) ──
+function spinAnimate(targetIdx, onDone) {
+  stopIdle(); spinRunning = true;
+  const target = DESTINATIONS[targetIdx];
+  const [lon, lat] = target.coords;
+  const startRot = projection.rotate().slice();
+  const spinRot = [startRot[0] - 720, startRot[1], 0]; // 2 full spins
+  const endRot = [-lon, -lat, 0];
+
+  const ph1 = 1400, ph2 = 900, total = ph1 + ph2;
+  const t0 = Date.now();
+  const i1 = d3.interpolate(startRot, spinRot);
+  const i2 = d3.interpolate(spinRot, endRot);
+
+  function step() {
+    const elapsed = Date.now() - t0;
+    if (elapsed < ph1) {
+      projection.rotate(i1(d3.easeLinear(elapsed / ph1)));
+    } else if (elapsed < total) {
+      projection.rotate(i2(d3.easeCubicOut((elapsed - ph1) / ph2)));
+    } else {
+      projection.rotate(endRot);
+      spinRunning = false;
+      drawGlobe();
+      if (onDone) onDone();
+      resumeIdle();
+      return;
+    }
+    drawGlobe();
+    requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+
+// ── Click detection ──
+let hoveredIdx = -1;
+const tooltip = document.getElementById('tooltip');
+
+function findDestAt(mx, my, radius) {
+  let found = -1, best = radius;
+  DESTINATIONS.forEach((d, i) => {
+    if (!isVisible(d.coords)) return;
+    const [x, y] = projection(d.coords);
+    const dist = Math.hypot(mx - x, my - y);
+    if (dist < best) { best = dist; found = i; }
+  });
+  return found;
+}
+
+GC.addEventListener('mousemove', e => {
+  if (!worldData || spinRunning) { tooltip.style.display = 'none'; return; }
+  const rect = GC.getBoundingClientRect();
+  const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  const found = findDestAt(mx, my, 16);
+  if (found !== hoveredIdx) {
+    hoveredIdx = found;
+    if (found >= 0) {
+      const d = DESTINATIONS[found];
+      tooltip.textContent = `${d.flag} ${d.zh} (${d.en.split(',')[0]})`;
+      tooltip.style.display = 'block';
+      GC.style.cursor = 'pointer';
+    } else {
+      tooltip.style.display = 'none';
+      GC.style.cursor = 'crosshair';
+    }
+  }
+  if (found >= 0) {
+    let tx = e.clientX - rect.left + 12;
+    let ty = e.clientY - rect.top - 30;
+    if (tx + 160 > W) tx = tx - 170;
+    tooltip.style.left = tx + 'px';
+    tooltip.style.top = ty + 'px';
+  }
+});
+
+GC.addEventListener('mouseleave', () => { tooltip.style.display = 'none'; hoveredIdx = -1; });
+
+GC.addEventListener('click', e => {
+  if (spinRunning || !worldData) return;
+  const rect = GC.getBoundingClientRect();
+  const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  const found = findDestAt(mx, my, 18);
+  if (found >= 0) selectDestination(found);
+});
+
+// ── TOUCH support for mobile ──
+let touchStartX = 0, touchStartY = 0, touchStartTime = 0;
+GC.addEventListener('touchstart', e => {
+  if (spinRunning || !worldData) return;
+  const t = e.touches[0];
+  const rect = GC.getBoundingClientRect();
+  touchStartX = t.clientX - rect.left;
+  touchStartY = t.clientY - rect.top;
+  touchStartTime = Date.now();
+}, { passive: true });
+
+GC.addEventListener('touchend', e => {
+  if (spinRunning || !worldData) return;
+  const t = e.changedTouches[0];
+  const rect = GC.getBoundingClientRect();
+  const mx = t.clientX - rect.left;
+  const my = t.clientY - rect.top;
+  // Only treat as tap if finger barely moved and released quickly
+  const dist = Math.hypot(mx - touchStartX, my - touchStartY);
+  const elapsed = Date.now() - touchStartTime;
+  if (dist > 12 || elapsed > 600) return;
+  // Larger hit radius for fingers (touch is less precise)
+  const found = findDestAt(mx, my, 24);
+  if (found >= 0) {
+    e.preventDefault();
+    // Brief tooltip flash on tap
+    const d = DESTINATIONS[found];
+    tooltip.textContent = `${d.flag} ${d.zh}`;
+    tooltip.style.left = (mx + 12) + 'px';
+    tooltip.style.top = (my - 30) + 'px';
+    tooltip.style.display = 'block';
+    setTimeout(() => { tooltip.style.display = 'none'; }, 800);
+    selectDestination(found);
+  }
+});
+
+// Pulse loop for active dot
+setInterval(() => { if (activeIdx >= 0 && !spinRunning) drawGlobe(); }, 50);
+
+// ── SELECT DESTINATION ──
+function selectDestination(idx) {
+  activeIdx = idx;
+  const d = DESTINATIONS[idx];
+  document.getElementById('stripText').textContent = `${d.flag} ${d.zh} — ${d.en}`;
+  document.getElementById('stripText').style.color = '#f5a623';
+  renderCard(d);
+  resetChat();
+
+  const btn = document.getElementById('spinBtn');
+  btn.textContent = '🎲 再次探索';
+  btn.disabled = false;
+}
+
+// ── SPIN BUTTON ──
+function doSpin() {
+  if (spinRunning) return;
+  const btn = document.getElementById('spinBtn');
+  btn.disabled = true;
+  btn.textContent = '🌀 探索中...';
+  document.getElementById('resultCard').classList.remove('visible');
+
+  const idx = Math.floor(Math.random() * DESTINATIONS.length);
+  const d = DESTINATIONS[idx];
+
+  // Animate strip text
+  let frame = 0;
+  const strip = document.getElementById('stripText');
+  strip.style.color = 'rgba(255,255,255,0.78)';
+  const stripAnim = setInterval(() => {
+    frame++;
+    const r = DESTINATIONS[Math.floor(Math.random() * DESTINATIONS.length)];
+    strip.textContent = `${r.flag} ${r.zh}`;
+    if (frame > 25) { clearInterval(stripAnim); }
+  }, 80);
+
+  spinAnimate(idx, () => {
+    clearInterval(stripAnim);
+    activeIdx = idx;
+    strip.textContent = `${d.flag} ${d.zh} — ${d.en}`;
+    strip.style.color = '#f5a623';
+
+    // 🎰 JACKPOT EFFECT
+    triggerJackpot();
+
+    btn.disabled = false;
+    btn.textContent = '🎲 再次探索';
+
+    // Wait for jackpot effect to play out before revealing the card
+    setTimeout(() => {
+      renderCard(d);
+      resetChat();
+      setTimeout(() => document.getElementById('resultCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 350);
+    }, 1600);
+  });
+}
+
+// ═══════════════════════════════════════════════════
+// RESULT CARD
+// ═══════════════════════════════════════════════════
+function renderCard(d) {
+  const attrsHTML = d.attractions.map(a => `
+    <div class="attr-item">
+      <span class="attr-icon">${a.icon}</span>
+      <div>
+        <div class="attr-name">${a.name}</div>
+        <div class="attr-detail">${a.detail}</div>
+      </div>
+    </div>`).join('');
+
+  const transHTML = d.transport.map(t => `
+    <div class="trans-item">
+      <span class="trans-icon">${t.icon}</span>
+      <span>${t.info}</span>
+    </div>`).join('');
+
+  document.getElementById('destInfo').innerHTML = `
+    <div class="dest-header">
+      <span class="dest-flag">${d.flag}</span>
+      <div class="dest-title">
+        <h2>${d.zh}</h2>
+        <div class="en-name">${d.en}</div>
+      </div>
+    </div>
+    <p class="dest-desc">${d.desc}</p>
+    <div class="sec-title">📍 必訪景點 Top Attractions</div>
+    <div class="attractions">${attrsHTML}</div>
+    <div class="sec-title">🚌 交通攻略 Getting Around</div>
+    <div class="transport-box">${transHTML}</div>
+    <div class="best-time">${d.best}</div>
+  `;
+
+  document.getElementById('resultCard').classList.add('visible');
+}
+
+// ═══════════════════════════════════════════════════
+// AI GUIDE
+// ═══════════════════════════════════════════════════
+let apiKey = '';
+let chatHistory = [];
+let currentDest = null;
+
+function enableAI() {
+  const val = document.getElementById('apiKeyInput').value.trim();
+  if (!val.startsWith('sk-ant-')) {
+    alert('請輸入有效的 Anthropic API Key（應以 sk-ant- 開頭）');
+    return;
+  }
+  apiKey = val;
+  document.getElementById('apiKeyBox').style.display = 'none';
+  document.getElementById('chatBox').style.display = 'block';
+  document.getElementById('aiResetKey') && (document.getElementById('aiResetKey').style.display = 'block');
+
+  // Find reset key element (it might not exist, create it if not)
+  let resetEl = document.getElementById('aiResetKey');
+  if (!resetEl) {
+    resetEl = document.createElement('div');
+    resetEl.id = 'aiResetKey';
+    resetEl.className = 'ai-reset';
+    resetEl.textContent = '更換 API Key';
+    resetEl.onclick = resetApiKey;
+    document.getElementById('chatBox').after(resetEl);
+  }
+  resetEl.style.display = 'block';
+
+  if (activeIdx >= 0) {
+    const d = DESTINATIONS[activeIdx];
+    addMessage('ai', `你好！我是 ${d.zh} 的 AI 導遊 🌟\n可以問我關於景點、美食、交通、行程規劃、簽證，或任何旅遊問題！`);
+  }
+}
+
+function resetApiKey() {
+  apiKey = '';
+  chatHistory = [];
+  document.getElementById('apiKeyBox').style.display = 'block';
+  document.getElementById('chatBox').style.display = 'none';
+  document.getElementById('apiKeyInput').value = '';
+  const resetEl = document.getElementById('aiResetKey');
+  if (resetEl) resetEl.style.display = 'none';
+  document.getElementById('chatMessages').innerHTML = '';
+}
+
+function resetChat() {
+  chatHistory = [];
+  const msgs = document.getElementById('chatMessages');
+  if (msgs) msgs.innerHTML = '';
+  if (apiKey && activeIdx >= 0) {
+    const d = DESTINATIONS[activeIdx];
+    setTimeout(() => {
+      addMessage('ai', `已切換到 ${d.zh} ${d.flag}\n有什麼旅遊問題想問我嗎？`);
+    }, 300);
+  }
+}
+
+function addMessage(role, text) {
+  const msgs = document.getElementById('chatMessages');
+  const el = document.createElement('div');
+  el.className = role === 'user' ? 'msg-user' : 'msg-ai';
+  el.textContent = text;
+  msgs.appendChild(el);
+  msgs.scrollTop = msgs.scrollHeight;
+  return el;
+}
+
+async function sendChat() {
+  const input = document.getElementById('chatInput');
+  const sendBtn = document.getElementById('sendBtn');
+  const question = input.value.trim();
+  if (!question || !apiKey) return;
+  if (activeIdx < 0) { addMessage('ai', '請先選擇一個目的地喔！'); return; }
+
+  input.value = '';
+  input.disabled = true;
+  sendBtn.disabled = true;
+
+  addMessage('user', question);
+
+  const dest = DESTINATIONS[activeIdx];
+  const sysPrompt = `你是一位熱情且知識豐富的旅遊導遊，專門介紹 ${dest.zh}（${dest.en}）。
+請用繁體中文回答所有問題。
+你對這個目的地的景點、美食、交通、住宿、文化習俗、氣候、簽證規定都非常了解。
+回答要簡潔實用，重點條列，不超過 200 字，除非需要詳細說明。
+如果問題超出旅遊範疇，溫和地引導回旅遊主題。`;
+
+  chatHistory.push({ role: 'user', content: question });
+
+  // Typing indicator
+  const typingEl = addMessage('ai', '');
+  typingEl.classList.add('typing');
+  typingEl.textContent = '';
+
+  try {
+    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify({
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 600,
+        system: sysPrompt,
+        messages: chatHistory.slice(-10) // keep last 10 turns
+      })
+    });
+
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({}));
+      const msg = err.error?.message || `HTTP ${resp.status}`;
+      typingEl.classList.remove('typing');
+      typingEl.textContent = `⚠️ 錯誤：${msg}`;
+      chatHistory.pop();
+    } else {
+      const data = await resp.json();
+      const reply = data.content?.[0]?.text || '（無回應）';
+      typingEl.classList.remove('typing');
+      typingEl.textContent = reply;
+      chatHistory.push({ role: 'assistant', content: reply });
+      document.getElementById('chatMessages').scrollTop = 9999;
+    }
+  } catch (e) {
+    typingEl.classList.remove('typing');
+    typingEl.textContent = `⚠️ 連線失敗：${e.message}\n請確認 API Key 是否正確，或網路連線是否正常。`;
+    chatHistory.pop();
+  }
+
+  input.disabled = false;
+  sendBtn.disabled = false;
+  input.focus();
+}
+
+// Allow enter key in chat input
+document.getElementById('chatInput')?.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); sendChat(); }
+});
+
+// ── Initially hide AI chat box until API key is entered ──
+document.getElementById('chatBox').style.display = 'none';
+</script>
+</body>
+</html>
